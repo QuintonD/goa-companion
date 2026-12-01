@@ -14,6 +14,7 @@ import dev.quinton.goa.core.game.ai.LearnedNet
 import dev.quinton.goa.core.game.ai.NetEvaluator
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicAi
 import dev.quinton.goa.core.game.ai.learned.Learned
+import dev.quinton.goa.core.game.ai.learned.Learned.answers
 import dev.quinton.goa.core.game.engine.EngineData
 import dev.quinton.goa.core.game.engine.EngineSession
 import dev.quinton.goa.core.model.match.Team
@@ -108,8 +109,25 @@ object ClimbBench {
         var theirs = 0.0
         var hash = 0L
         var n = 0
+        // Diagnostics: what our last card play of a turn expected the turn's end to be worth, and what it was.
+        val net = NetEvaluator(s.engineData, LearnedNet.ENSEMBLE_6)
+        var expected = Double.NaN
+        var atTurn = -1
+        var startV = Double.NaN
+        val diag = StringBuilder()
+        (players.getValue(side) as? HybridAi)?.scored = { q, m, _ ->
+            if (q.kind == DecisionKind.PLAY_CARD) expected = m.values.max()
+        }
         while (n++ < 8000) {
             val d = s.pending ?: break
+            val ti = HybridAi.turnIndex(s.state)
+            if (ti != atTurn) {
+                val v = net.chance(s.state, side)
+                if (atTurn >= 0) diag.append(" %d.%d:%.2f>%.2f>%.2f".format(atTurn / 8, atTurn % 8, startV, expected, v))
+                atTurn = ti
+                startV = v
+                expected = Double.NaN
+            }
             val t0 = System.nanoTime()
             val c = players.getValue(d.team).choose(s, d)
             val ms = (System.nanoTime() - t0) / 1e6
@@ -131,10 +149,20 @@ object ClimbBench {
             check(s.answer(d.id, c) is AnswerResult.Accepted)
         }
         val won = s.state.winner == side
+        // `CLIMB_OUT=<games.jsonl>`: the game as a training record (its `game` is the line-up × 2, + 1 on Blue's side).
+        System.getenv("CLIMB_OUT")?.let { out ->
+            val id = label.toInt() * 2 + side.ordinal
+            val rec = Learned.GameRecord(
+                id, red.size, label.toInt(), 77L, spec(Team.RED).text, spec(Team.BLUE).text, s.state.winner?.name,
+                s.state.round, s.state.winReason?.name ?: "UNFINISHED", setup, s.answers(),
+            )
+            val line = Learned.JSON.encodeToString(Learned.GameRecord.serializer(), rec)
+            synchronized(KINDS) { java.io.File(out).appendText(line + "\n") }
+        }
         val fb = (players.getValue(side) as? HybridAi)?.fallbacks.orEmpty()
         val line = "GAME $label ${side.name[0]} ${red.joinToString(",")} v ${blue.joinToString(",")} " +
             "${if (won) "W" else "L"} rounds=${s.state.round} ourS=${"%.1f".format(all.sum() / 1000)} " +
-            "theirS=${"%.1f".format(theirs / 1000)} #${(hash ushr 24).toString(16)}"
+            "theirS=${"%.1f".format(theirs / 1000)} ${s.state.winReason} life=${s.state.lifeCounters} DIAG$diag #${(hash ushr 24).toString(16)}"
         return Game(won, line, card.toDoubleArray(), all.toDoubleArray(), fb)
     }
 

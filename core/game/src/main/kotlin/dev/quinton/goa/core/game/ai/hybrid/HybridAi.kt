@@ -844,6 +844,7 @@ class HybridAi(
             (listOf(first) + d.options.indices.sortedByDescending { sv[it] }.map { d.options[it] })
                 .distinct().take(config.treeWidth.coerceAtLeast(1))
         }
+        if (!maxing && config.treeMix > 0.0) return mixed(f, d, options, depth, alpha0, t)
         var alpha = alpha0
         var beta = beta0
         var best = if (maxing) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
@@ -863,6 +864,34 @@ class HybridAi(
             if (alpha >= beta) break
         }
         return if (best.isInfinite()) leaf(f, t.team, t.seen, t.leafEval) else best
+    }
+
+    /**
+     * An enemy node that is not sure the enemy finds its best answer ([HybridConfig.treeMix]): that share of the
+     * book's answer's value (the first of [options]) and the rest the worst for us. Children take the full window.
+     */
+    private fun mixed(
+        f: EngineSession,
+        d: Decision,
+        options: List<Choice>,
+        depth: Int,
+        alpha: Double,
+        t: TreeRun,
+    ): Double {
+        val a = config.treeMix
+        var first = Double.NaN
+        var worst = Double.POSITIVE_INFINITY
+        for (c in options) {
+            val g = f.forkForAnswer()
+            if (!policy.play(g, d, c)) continue
+            answered.incrementAndFetch()
+            val v = tree(g, depth - 1, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, t)
+            if (v.isNaN()) return v
+            if (first.isNaN()) first = v
+            if (v < worst) worst = v
+            if (a * first + (1 - a) * worst <= alpha) break
+        }
+        return if (first.isNaN()) leaf(f, t.team, t.seen, t.leafEval) else a * first + (1 - a) * worst
     }
 
     /** Diagnostics only (Track G's probe): each card play's matrix and what was picked from it. */

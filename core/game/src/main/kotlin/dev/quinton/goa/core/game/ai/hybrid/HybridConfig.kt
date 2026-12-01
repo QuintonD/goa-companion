@@ -241,6 +241,8 @@ data class HybridConfig(
     val nextBlend: Double = 1.0,
     /** The post-reveal tree's root window (`rw`): same answers, less work; off only for exact scores of every row. */
     val rootWindow: Boolean = true,
+    /** Enemy nodes of the tree: the share given to the book's answer, the rest to the worst for us (0: minimax). */
+    val treeMix: Double = 0.0,
 ) {
     /** How many of the book's best by static score are searched at [kind] (beside its own answer). */
     fun topFor(kind: DecisionKind): Int = when (kind) {
@@ -272,7 +274,7 @@ data class HybridConfig(
             "dd", "tt", "kill", "prune", "hz1", "hz2", "hz3", "hz4", "hzo1", "hzo2", "hzo3", "hzo4", "topS", "topU",
             "rep", "repM", "repT", "lavg", "mm",
             "td", "tw", "te", "tk", "tc", "lw", "lwo", "lwn", "lpx", "cap", "lp", "hide", "deal", "dealP", "ms", "eq",
-            "act", "joint", "jr", "st", "std", "ste", "nl", "nt", "ntd", "ntw", "ntb", "rw",
+            "act", "joint", "jr", "st", "std", "ste", "nl", "nt", "ntd", "ntw", "ntb", "rw", "tm",
         )
 
         private fun byTurn(k: Map<String, Double>, prefix: String): Map<Int, HybridHorizon> =
@@ -331,6 +333,7 @@ data class HybridConfig(
                 stageRows = k["st"]?.toInt() ?: d.stageRows,
                 stageDepth = k["std"]?.toInt() ?: d.stageDepth,
                 rootWindow = k["rw"]?.let { it != 0.0 } ?: d.rootWindow,
+                treeMix = k["tm"] ?: d.treeMix,
                 nextRows = k["nt"]?.toInt() ?: d.nextRows,
                 nextDeals = k["ntd"]?.toInt() ?: d.nextDeals,
                 nextWidth = k["ntw"]?.toInt() ?: d.nextWidth,
