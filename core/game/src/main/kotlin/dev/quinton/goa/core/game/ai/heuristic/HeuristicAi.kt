@@ -156,9 +156,17 @@ class HeuristicAi(
                 ownTurn -> CardSim.after(ctx, d, o)
                 else -> null
             }
+            // With the learned leaf the position says it all; the book's extras are measured by knob `nlc`.
+            val extra = if (rest && profile.lookScore != null) profile.knob("nlc", 1.0) else 1.0
             values += (turn ?: Lookahead.value(ctx, d, o)) +
-                General.commitment(ctx, d, d.options[i]) +
-                ctx.inLook { adjust(book, ctx, d, d.options[i]) }
+                if (extra == 0.0) {
+                    0.0
+                } else {
+                    extra * (
+                        General.commitment(ctx, d, d.options[i]) +
+                            ctx.inLook { adjust(book, ctx, d, d.options[i]) }
+                        )
+                }
         }
         scored?.invoke("look", got.map { d.options[it] }, values.toDoubleArray())
         trace?.invoke(

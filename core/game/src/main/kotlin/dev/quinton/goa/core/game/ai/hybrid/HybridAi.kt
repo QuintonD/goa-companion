@@ -109,7 +109,22 @@ class HybridAi(
 
     /** h10: the answer to everything the search does not take, and the fallback. */
     val book: HeuristicAi = HeuristicAi(10, seed, tune = rootTune)
-    private val policy = BookPolicy(seed, playoutTune, hide = config2.hide)
+    private val policy = BookPolicy(seed, playoutTune, hide = config2.hide, lookScore = lookScore(config2.netLook))
+
+    /** The learned leaf for the playout book's rest-of-turn looks ([HybridConfig.netLook]), or null. */
+    private fun lookScore(nets: Int): ((EngineSession, Team) -> Double)? {
+        if (nets <= 0) return null
+        var cache: Pair<EngineData, NetEvaluator>? = null
+        return { s, team ->
+            val data = s.engineData
+            val e = cache?.takeIf { it.first === data }?.second
+                ?: NetEvaluator(data, LearnedNet.ENSEMBLE_6.take(nets)).also { cache = data to it }
+            e.evaluate(s.state, team)
+        }
+    }
+
+    /** Measurement only: the playout book as a player. */
+    internal val netBook: HeuristicAi get() = policy.full
 
     @kotlin.concurrent.Volatile
     private var leafCache: Pair<EngineData, PositionEvaluator?>? = null
@@ -186,7 +201,7 @@ class HybridAi(
     private fun searched(es: EngineSession, d: Decision): Boolean = when (config.scope) {
         1 -> d.kind == DecisionKind.PLAY_CARD
         2 -> d.kind == DecisionKind.PLAY_CARD || (d.kind in OWN_ACTION && es.state.acting == d.seat)
-        else -> d.kind != DecisionKind.ACT_FIRST
+        else -> d.kind != DecisionKind.ACT_FIRST || config.actFirst
     }
 
     /**
@@ -237,7 +252,12 @@ class HybridAi(
         val rng = Random(HeuristicAi.mix(seed, d.id * 1_000_003L + d.seat.hashCode()))
         val base = rng.nextLong()
         val isPlay = d.kind == DecisionKind.PLAY_CARD
-        val n = if (isPlay) config.samples else config.otherSamples
+        val n = when {
+            // Strength 11's every sample is the one true state (ADR-087).
+            book.profile.omniscient -> 1
+            isPlay -> config.samples
+            else -> config.otherSamples
+        }
         val horizon = horizonFor(es.state, isPlay)
         val team = d.team
         val enemy = if (team == Team.RED) Team.BLUE else Team.RED
@@ -265,119 +285,276 @@ class HybridAi(
         if (candidates.size <= 1) return candidates.firstOrNull()
         val columns = columns(samples, isPlay, team, dealing, seenOf)
         val g = columns.size
-        val values = Array(candidates.size) { DoubleArray(g) { Double.NaN } }
-        val priors = Array(candidates.size) { DoubleArray(g) { Double.NaN } }
-        val usePrior = isPlay && config.prior != 0.0
-        val found = Array(candidates.size) { arrayOfNulls<List<MemoKey>>(g) }
-        // The tree after the reveal ([HybridConfig.treeDepth]): its frontier playouts' paths and values, per task.
-        val treeDepth = if (isPlay) config.treeCard else config.treeDepth
-        val useTree = treeDepth > 0 && horizon == HybridHorizon.TURN
-        val treeFound = Array(candidates.size) { arrayOfNulls<List<Pair<List<MemoKey>, Double>>>(g) }
-        val rootTurn = turnIndex(es.state)
-        // A task that ran to its end (its value may still be NaN: an answer the engine refused). With a budget,
-        // only columns every candidate finished count, so all candidates are compared on the same columns.
-        val done = Array(candidates.size) { BooleanArray(g) }
-        val tasks = ArrayList<() -> Unit>()
-        for ((i, col) in columns.withIndex()) {
-            val s = col.sample
-            if (usePrior) {
-                tasks += {
-                    if (!cancelled()) {
-                        policy.cardValues(col.det, s.dp, seenByUs)?.let { pv ->
-                            for ((j, c) in candidates.withIndex()) {
-                                val at = s.dp.options.indexOf(c)
-                                if (at >= 0) priors[j][i] = pv[at]
-                            }
-                        }
-                    }
-                }
-            }
-            // A playout is a function of its position only without drawn replies or planned enemy cards.
-            val memoHere = memoOn && col.reply == 0 && col.planned.isEmpty()
-            for ((j, c) in candidates.withIndex()) {
-                if (c !in s.dp.options) {
-                    done[j][i] = true
-                    continue
-                }
-                tasks += {
-                    if (!cancelled()) {
-                        val f = col.det.forkForAnswer()
-                        if (policy.play(f, s.dp, c)) {
-                            answered.incrementAndFetch()
-                            if (useTree) {
-                                val out = if (memoHere) ArrayList<Pair<List<MemoKey>, Double>>() else null
-                                val t = TreeRun(
-                                    team,
-                                    seenOf,
-                                    s.salt,
-                                    if (memoHere) snapshot else null,
-                                    view,
-                                    out,
-                                    leafEval,
-                                    seenByUs,
-                                    rootTurn,
-                                    cancelled,
-                                    col.reply,
-                                    col.planned,
-                                )
-                                values[j][i] = tree(f, treeDepth, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, t)
-                                treeFound[j][i] = out
-                            } else {
-                                val path = if (memoHere) ArrayList<MemoKey>() else null
-                                values[j][i] = playout(
-                                    f,
-                                    team,
-                                    horizon,
-                                    seenOf,
-                                    s.salt,
-                                    if (memoHere) snapshot else null,
-                                    view,
-                                    path,
-                                    leafEval,
-                                    seenByUs,
-                                    col.reply,
-                                    col.planned,
-                                    cancelled,
-                                )
-                                found[j][i] = path
-                            }
-                        }
-                        // A playout or tree the stop cut short is NaN and not done.
-                        done[j][i] = !values[j][i].isNaN() || !cancelled()
-                    }
-                }
-            }
-        }
-        runner.runAll(tasks)
+        val run = SearchRun(
+            es, d, team, horizon, seenOf, seenByUs, leafEval, columns, memoOn, snapshot, view, isPlay, cancelled,
+        )
+        var rows = candidates.map { Row(it) }
+        var got = run.evaluate(rows, if (isPlay) config.treeCard else config.treeDepth, config.treeEnemy)
         if (userCancelled()) return null
-        // The columns every candidate finished (all of them unless the budget ran out).
-        val complete = BooleanArray(g) { i -> candidates.indices.all { done[it][i] } }
-        if (complete.none { it }) {
+        if (got.complete.none { it }) {
             deadlineCuts.incrementAndFetch()
             return own.takeIf { it in d.options }
         }
-        if (!complete.all { it }) {
-            deadlineCuts.incrementAndFetch()
+        var cut = !got.complete.all { it }
+        val weights = DoubleArray(g) { columns[it].weight }
+        if (isPlay && !cut && !es.state.revealed) {
+            // The team's cards together ([HybridConfig.joint]): every candidate with every plan of the computer
+            // teammates still to choose; a card is worth its best pairing.
+            val plans = teammatePlans(first.det, d, es)
+            if (plans.size > 1) {
+                val from = if (config.jointRows in 1 until rows.size) best(rows, got.values, weights, config.jointRows) else rows
+                val pairs = from.flatMap { r -> plans.map { Row(r.choice, it) } }
+                val more = run.evaluate(pairs, config.treeCard, config.treeEnemy)
+                if (userCancelled()) return null
+                if (more.complete.all { it }) {
+                    rows = pairs
+                    got = more
+                } else {
+                    cut = true
+                }
+            }
+        }
+        if (isPlay && !cut && config.stageRows > 1 && config.stageDepth > 0 && horizon == HybridHorizon.TURN) {
+            // The best few rows again, each under the tree ([HybridConfig.stageRows]).
+            val top = best(rows, got.values, weights, config.stageRows)
+            if (top.size > 1) {
+                val more = run.evaluate(top, config.stageDepth, config.stageEnemy)
+                if (userCancelled()) return null
+                if (more.complete.all { it }) {
+                    rows = top
+                    got = more
+                } else {
+                    cut = true
+                }
+            }
+        }
+        if (isPlay && !cut && config.nextRows > 1 && horizon == HybridHorizon.TURN) {
+            val top = best(rows, got.values, weights, config.nextRows)
+            if (top.size > 1) {
+                val more = run.evaluate(top, 0, 1, next = true)
+                if (userCancelled()) return null
+                if (more.complete.all { it }) {
+                    val b = config.nextBlend
+                    for ((k, r) in top.withIndex()) {
+                        val was = got.values[rows.indexOf(r)]
+                        for (i in 0 until g) more.values[k][i] = (1 - b) * was[i] + b * more.values[k][i]
+                    }
+                    rows = top
+                    got = more
+                } else {
+                    cut = true
+                }
+            }
+        }
+        if (cut) deadlineCuts.incrementAndFetch()
+        return decide(d, rows, got.values, columns, samples, weights, dealing, usePrior = isPlay && config.prior != 0.0, rng, es, leafEval, n)
+    }
+
+    /** One row of a search: our answer, with the cards planned for computer teammates still to choose theirs. */
+    private class Row(val choice: Choice, val plan: Map<String, String> = emptyMap())
+
+    /** Rows' values per column; a column not [complete] (the budget ran out in it) is NaN in every row. */
+    private class Values(val values: Array<DoubleArray>, val complete: BooleanArray)
+
+    /** The [n] best of [rows] by score, in their order (the book's own answer first keeps its place). */
+    private fun best(rows: List<Row>, values: Array<DoubleArray>, weights: DoubleArray, n: Int): List<Row> {
+        val scores = DoubleArray(rows.size) { columnScore(values[it], weights, config.risk) }
+        val keep = rows.indices.filter { !scores[it].isNaN() }.sortedByDescending { scores[it] }.take(n).sorted()
+        return keep.map { rows[it] }
+    }
+
+    /**
+     * The card plans of the computer teammates still to choose this turn ([HybridConfig.joint]): every
+     * combination of their cards, each teammate's best [HybridConfig.joint] by the book's static scores.
+     */
+    private fun teammatePlans(det: EngineSession, d: Decision, es: EngineSession): List<Map<String, String>> {
+        if (config.joint <= 0) return emptyList()
+        val st = det.state
+        val humans = es.setup.seats.filter { it.controller == Controller.Human }.map { it.heroId }.toSet()
+        var plans = listOf(emptyMap<String, String>())
+        for (h in st.heroes) {
+            val waits = h.team == d.team && h.id != d.seat && h.id !in humans && h.seat > st.stepSeat &&
+                h.unresolved.isEmpty() && h.hand.size > 1
+            if (!waits) continue
+            var cards = h.hand.map { it.id }.sorted()
+            if (cards.size > config.joint) {
+                val ask = Decision(-1L, h.id, h.team, DecisionKind.PLAY_CARD, "", options = cards.map { Choice.Card(it) })
+                val v = policy.staticValues(det, ask, Searcher.seenCards(es, d.team))
+                cards = cards.indices.sortedByDescending { v[it] }.take(config.joint).map { cards[it] }
+            }
+            plans = plans.flatMap { p -> cards.map { p + (h.id to it) } }
+        }
+        return plans
+    }
+
+    /** What every row of one search shares; [evaluate] plays rows out on every column. */
+    private inner class SearchRun(
+        val es: EngineSession,
+        val d: Decision,
+        val team: Team,
+        val horizon: HybridHorizon,
+        val seenOf: (Team) -> Map<String, Set<String>>,
+        val seenByUs: Map<String, Set<String>>,
+        val leafEval: PositionEvaluator?,
+        val columns: List<Column>,
+        val memoOn: Boolean,
+        val snapshot: Map<MemoKey, Double>?,
+        val view: MemoView,
+        val isPlay: Boolean,
+        val cancelled: () -> Boolean,
+    ) {
+        val rootTurn = turnIndex(es.state)
+
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+        fun evaluate(rows: List<Row>, treeDepth: Int, treeEnemy: Int, next: Boolean = false): Values {
+            val g = columns.size
+            val values = Array(rows.size) { DoubleArray(g) { Double.NaN } }
+            // The playouts' paths and values, per task, for the memo.
+            val found = Array(rows.size) { arrayOfNulls<MutableList<Pair<List<MemoKey>, Double>>>(g) }
+            val useTree = treeDepth > 0 && horizon == HybridHorizon.TURN
+            // A task that ran to its end (its value may still be NaN: an answer the engine refused). With a budget,
+            // only columns every row finished count, so all rows are compared on the same columns.
+            val done = Array(rows.size) { BooleanArray(g) }
+            val tasks = ArrayList<() -> Unit>()
+            // One known position and the tree: the book's answer first, then every other row only as far as it can
+            // still beat it (alpha-beta from the root). A row that cannot gets a bound at most the book's value, and
+            // the book's answer keeps a tie, so the answer is the same as with the full window.
+            val scout = useTree && !isPlay && g == 1 && rows.size > 1 && config.rootWindow
+            var floor = Double.NEGATIVE_INFINITY
+            for ((i, col) in columns.withIndex()) {
+                val s = col.sample
+                // A playout is a function of its position only without drawn replies; planned cards fix it once
+                // they are revealed ([playout]).
+                val memoHere = memoOn && col.reply == 0 && !next
+                for ((j, r) in rows.withIndex()) {
+                    if (r.choice !in s.dp.options) {
+                        done[j][i] = true
+                        continue
+                    }
+                    tasks += {
+                        if (!cancelled()) {
+                            val f = col.det.forkForAnswer()
+                            if (policy.play(f, s.dp, r.choice)) {
+                                answered.incrementAndFetch()
+                                val planned = if (r.plan.isEmpty()) col.planned else col.planned + r.plan
+                                val out = if (memoHere) ArrayList<Pair<List<MemoKey>, Double>>() else null
+                                val from = if (memoHere) snapshot else null
+                                if (next) {
+                                    values[j][i] = nextTurn(f, s.salt, planned)
+                                } else if (useTree) {
+                                    val t = TreeRun(
+                                        team, seenOf, s.salt, from, view, out, leafEval, seenByUs, rootTurn, cancelled,
+                                        col.reply, planned, treeEnemy,
+                                    )
+                                    values[j][i] =
+                                        tree(f, treeDepth, floor, Double.POSITIVE_INFINITY, t)
+                                } else {
+                                    val path = if (memoHere) ArrayList<MemoKey>() else null
+                                    val v = playout(
+                                        f, team, horizon, seenOf, s.salt, from, view, path, leafEval, seenByUs,
+                                        col.reply, planned, cancelled,
+                                    )
+                                    values[j][i] = v
+                                    if (path != null && !v.isNaN()) out?.add(path to v)
+                                }
+                                found[j][i] = out
+                            }
+                            // A playout or tree the stop cut short is NaN and not done.
+                            done[j][i] = !values[j][i].isNaN() || !cancelled()
+                        }
+                    }
+                }
+            }
+            if (scout && tasks.size > 1) {
+                tasks[0]()
+                values[0][0].let { if (!it.isNaN()) floor = it }
+                runner.runAll(tasks.subList(1, tasks.size))
+            } else {
+                runner.runAll(tasks)
+            }
+            // The columns every row finished (all of them unless the budget ran out).
+            val complete = BooleanArray(g) { i -> rows.indices.all { done[it][i] } }
             for (row in values) for (i in 0 until g) if (!complete[i]) row[i] = Double.NaN
-        }
-        if (memoOn) {
-            // The memo grows only here, in task order, so every answer sees the same memo.
-            for (j in candidates.indices) {
-                for (i in 0 until g) {
-                    val path = found[j][i] ?: continue
-                    val v = values[j][i]
-                    if (v.isNaN() || !done[j][i]) continue
-                    for (k in path) remember(k, v)
+            if (memoOn) {
+                // The memo grows only here, in task order, so every answer sees the same memo.
+                for (j in rows.indices) {
+                    for (i in 0 until g) {
+                        for ((path, v) in found[j][i] ?: continue) for (k in path) remember(k, v)
+                    }
                 }
             }
-            for (j in candidates.indices) {
-                for (i in 0 until g) {
-                    for ((path, v) in treeFound[j][i] ?: continue) for (k in path) remember(k, v)
-                }
+            return Values(values, complete)
+        }
+    }
+
+    /** [f] played to its turn's end by the book ([planned] cards this turn), to the leaf's value there. */
+    private fun SearchRun.toEnd(f: EngineSession, salt: Long, planned: Map<String, String>): Double = playout(
+        f, team, HybridHorizon.TURN, seenOf, salt, null, view, null, leafEval, seenByUs, 0, planned, cancelled,
+    )
+
+    /** [f]'s turn played out, then the next one with our best joint answer to the likely enemy cards ([HybridConfig.nextRows]). */
+    private fun SearchRun.nextTurn(f: EngineSession, salt: Long, planned: Map<String, String>): Double {
+        val end = toEnd(f, salt, planned)
+        val d = f.pending
+        if (end.isNaN() || d == null || d.kind != DecisionKind.PLAY_CARD) return end
+        val st = f.state
+        fun waits(h: dev.quinton.goa.core.game.engine.HeroState) = h.unresolved.isEmpty() && h.hand.isNotEmpty()
+        val enemies = st.heroes.filter { it.team != team && waits(it) }
+        val pools = enemies.map { h -> h.hand.map { it.id }.sorted() }
+        val chances = enemies.indices.map { k ->
+            val w = policy.playWeights(
+                f.engineData, f.setup, st, enemies[k].id, pools[k], maxOf(1, config.model), config.tau, seenOf,
+            )
+            w?.map { if (it.isFinite() && it > 0) it else 0.0 }?.takeIf { it.sum() > 0 } ?: List(pools[k].size) { 1.0 }
+        }
+        var plans = listOf(emptyMap<String, String>())
+        for (h in st.heroes) {
+            if (h.team != team || !waits(h)) continue
+            var cards = h.hand.map { it.id }.sorted()
+            if (cards.size > config.nextWidth) {
+                val ask = Decision(-1L, h.id, h.team, DecisionKind.PLAY_CARD, "", options = cards.map { Choice.Card(it) })
+                val v = policy.staticValues(f, ask, seenByUs)
+                cards = cards.indices.sortedByDescending { v[it] }.take(config.nextWidth).map { cards[it] }
+            }
+            plans = plans.flatMap { p -> cards.map { p + (h.id to it) } }
+        }
+        val deals = topDeals(chances, config.nextDeals, 1.0)
+        val cells = deals.map { (picks, p) ->
+            val theirs = picks.withIndex().associate { (k, i) -> enemies[k].id to pools[k][i] }
+            p to plans.map { ours ->
+                if (cancelled()) return Double.NaN
+                toEnd(f.forkForAnswer(), salt, theirs + ours)
             }
         }
+        val mass = cells.sumOf { it.first }
+        return if (book.profile.omniscient) {
+            // Strength 11 answers the cards it sees.
+            cells.sumOf { (p, v) -> p * v.max() } / mass
+        } else {
+            plans.indices.maxOf { k -> cells.sumOf { (p, v) -> p * v[k] } / mass }
+        }
+    }
+
+    /** The answer of a search from its final [rows] and [values]: the best weighted mean, the book's on a tie. */
+    @Suppress("CyclomaticComplexMethod", "LongParameterList")
+    private fun decide(
+        d: Decision,
+        rows: List<Row>,
+        values: Array<DoubleArray>,
+        columns: List<Column>,
+        samples: List<Sample>,
+        weights: DoubleArray,
+        dealing: Boolean,
+        usePrior: Boolean,
+        rng: Random,
+        es: EngineSession,
+        leafEval: PositionEvaluator?,
+        n: Int,
+    ): Choice? {
+        val g = columns.size
+        val candidates = rows.map { it.choice }
         // Wave 4 Track G (`eq`): the card play as a matrix game over the search's own deal columns.
-        if (dealing && config.equilibrium > 0 && config.chanceLeaf) {
+        if (dealing && config.equilibrium > 0 && config.chanceLeaf && rows.all { it.plan.isEmpty() }) {
             equilibrium(d, candidates, columns, values, samples.sumOf { it.weight }.toDouble(), rng)?.let { return it }
         }
         if (config.worstReply > 0.0) robust(values, columns)
@@ -386,7 +563,7 @@ class HybridAi(
         var bestV = Double.NEGATIVE_INFINITY
         val means = onSearched?.let { DoubleArray(candidates.size) { Double.NaN } }
         val scoredHere = if (scored != null) LinkedHashMap<Choice, Double>() else null
-        val weights = DoubleArray(g) { columns[it].weight }
+        val priors = if (usePrior) priorsOf(candidates, columns, Searcher.seenCards(es, d.team)) else emptyArray()
         for ((j, c) in candidates.withIndex()) {
             var score = columnScore(values[j], weights, config.risk)
             if (score.isNaN()) continue
@@ -404,7 +581,7 @@ class HybridAi(
                 }
                 if (pw > 0) score = (1 - config.prior) * score + config.prior * ps / pw
             }
-            scoredHere?.put(c, score)
+            scoredHere?.let { m -> m[c] = maxOf(score, m[c] ?: Double.NEGATIVE_INFINITY) }
             // The book's own answer is first and keeps a tie.
             if (score > bestV) {
                 bestV = score
@@ -415,11 +592,34 @@ class HybridAi(
         trace?.invoke(
             "${d.seat} ${d.kind} samples=${samples.size}/$n " + candidates.indices.joinToString(" ") { j ->
                 val v = values[j].filter { !it.isNaN() }
-                "${candidates[j]}=${if (v.isEmpty()) "-" else (kotlin.math.round(v.average() * 10) / 10).toString()}"
+                "${candidates[j]}${rows[j].plan.values}=${if (v.isEmpty()) "-" else (kotlin.math.round(v.average() * 10) / 10).toString()}"
             } + " -> $best (book $bookAnswer)",
         )
         if (means != null) onSearched?.invoke(d, candidates, searchedScale(means, es.state, leafEval), best)
         return best?.takeIf { it in d.options }
+    }
+
+    /** The book's own card values per column ([HybridConfig.prior]; off in the shipped strengths). */
+    private fun priorsOf(
+        candidates: List<Choice>,
+        columns: List<Column>,
+        seen: Map<String, Set<String>>,
+    ): Array<DoubleArray> {
+        val priors = Array(candidates.size) { DoubleArray(columns.size) { Double.NaN } }
+        runner.runAll(
+            columns.mapIndexed { i, col ->
+                {
+                    val dp = col.sample.dp
+                    policy.cardValues(col.det, dp, seen)?.let { pv ->
+                        for ((j, c) in candidates.withIndex()) {
+                            val at = dp.options.indexOf(c)
+                            if (at >= 0) priors[j][i] = pv[at]
+                        }
+                    }
+                }
+            },
+        )
+        return priors
     }
 
     /**
@@ -555,6 +755,8 @@ class HybridAi(
         val reply: Int = 0,
         /** The column's dealt cards for enemies still to choose ([HybridConfig.deals]). */
         val planned: Map<String, String> = emptyMap(),
+        /** Enemy nodes: 1 they take the worst for us, 0 the book answers ([HybridConfig.treeEnemy]). */
+        val enemyNodes: Int = 1,
     ) {
         val replyRng: Random? = if (reply > 0) Random(HeuristicAi.mix(salt, REPLY_SALT + reply)) else null
     }
@@ -616,7 +818,7 @@ class HybridAi(
                 val ours = d.team == t.team
                 // Card plays are simultaneous and hidden: the tree branches only after the reveal.
                 val branches = d.kind != DecisionKind.PLAY_CARD &&
-                    (config.treeKinds.isEmpty() || d.kind in config.treeKinds) && (ours || config.treeEnemy == 1)
+                    (config.treeKinds.isEmpty() || d.kind in config.treeKinds) && (ours || t.enemyNodes == 1)
                 if (branches) break
             }
             val mode = if (d.team == t.team) config.ownPolicy else config.enemyPolicy
@@ -626,7 +828,7 @@ class HybridAi(
             } else {
                 null
             }
-            val c = (if (enemyCard) plannedCard(t.planned, d) else null)
+            val c = (if (d.kind == DecisionKind.PLAY_CARD) plannedCard(t.planned, d) else null)
                 ?: drawn
                 ?: if (d.options.size == 1) d.options[0] else policy.answer(f, d, mode, t.seenOf(d.team), t.salt)
             if (!policy.play(f, d, c)) return leaf(f, t.team, t.seen, t.leafEval)
@@ -936,7 +1138,9 @@ class HybridAi(
                 leafSum += leaf(f, rootTeam, seen, leafEval)
                 leafCount++
             }
-            if (memo != null && path != null && !extended) {
+            // Planned cards are part of the position only once revealed.
+            val pure = planned.isEmpty() || s.revealed || turnsEnded > 0
+            if (memo != null && path != null && !extended && pure) {
                 val key = MemoKey(posKey(f), turnsWanted - turnsEnded, view)
                 val known = memo[key]
                 if (known != null) {
@@ -956,7 +1160,7 @@ class HybridAi(
             } else {
                 null
             }
-            val dealt = if (enemyCard) plannedCard(planned, d) else null
+            val dealt = if (turnsEnded == 0 && d.kind == DecisionKind.PLAY_CARD) plannedCard(planned, d) else null
             val c = kill ?: dealt ?: drawn ?: run {
                 val mode = if (d.team == rootTeam) config.ownPolicy else config.enemyPolicy
                 policy.answer(f, d, mode, seenOf(d.team), salt)
@@ -969,7 +1173,7 @@ class HybridAi(
         return if (leafCount == 0) end else (leafSum + end) / (leafCount + 1)
     }
 
-    /** The card the column dealt [d]'s enemy seat ([HybridConfig.deals]), if it may still play it. */
+    /** The card planned for [d]'s seat (the column's deal, [HybridConfig.deals], or the row's plan), if it may still play it. */
     private fun plannedCard(planned: Map<String, String>, d: Decision): Choice? {
         if (planned.isEmpty()) return null
         return planned[d.seat]?.let { Choice.Card(it) }?.takeIf { it in d.options }

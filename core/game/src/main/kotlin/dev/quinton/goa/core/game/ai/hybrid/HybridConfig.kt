@@ -212,6 +212,35 @@ data class HybridConfig(
      * [chanceLeaf] (without them it does nothing). 0 (default): the search's best reply to the opponent model.
      */
     val equilibrium: Int = 0,
+    /** Same-team initiative ties (ACT_FIRST) are searched too (`act`). */
+    val actFirst: Boolean = false,
+    /**
+     * The team's cards together (`joint`): at a card play with a computer teammate still to choose, every card is
+     * played with each of the teammates' best this many cards by static score, and is worth its best pairing.
+     * 0: the book chooses for the teammates.
+     */
+    val joint: Int = 0,
+    /** Candidates kept for [joint], the best by their first playouts (0: all). */
+    val jointRows: Int = 0,
+    /** The best rows of a card play searched again under a tree [stageDepth] deep (0 or 1: off). */
+    val stageRows: Int = 0,
+    val stageDepth: Int = 0,
+    /** [treeEnemy] for the [stageRows] tree. */
+    val stageEnemy: Int = 1,
+    /** The playout book's rest-of-turn looks are scored by this many of the learned nets (0: [HEval]). */
+    val netLook: Int = 0,
+    /**
+     * The best rows of a card play judged by the next turn too (`nt`, 0 or 1: off): from the end of this turn the
+     * enemies' most likely next cards ([nextDeals] joint deals of the opponent model), our team's best joint answer
+     * to each (each hero's best [nextWidth] cards by static score), played to the end of that turn. Within one round
+     * and across a round's end alike. The row's value is (1 − [nextBlend]) of its own and [nextBlend] of this.
+     */
+    val nextRows: Int = 0,
+    val nextDeals: Int = 2,
+    val nextWidth: Int = 3,
+    val nextBlend: Double = 1.0,
+    /** The post-reveal tree's root window (`rw`): same answers, less work; off only for exact scores of every row. */
+    val rootWindow: Boolean = true,
 ) {
     /** How many of the book's best by static score are searched at [kind] (beside its own answer). */
     fun topFor(kind: DecisionKind): Int = when (kind) {
@@ -243,6 +272,7 @@ data class HybridConfig(
             "dd", "tt", "kill", "prune", "hz1", "hz2", "hz3", "hz4", "hzo1", "hzo2", "hzo3", "hzo4", "topS", "topU",
             "rep", "repM", "repT", "lavg", "mm",
             "td", "tw", "te", "tk", "tc", "lw", "lwo", "lwn", "lpx", "cap", "lp", "hide", "deal", "dealP", "ms", "eq",
+            "act", "joint", "jr", "st", "std", "ste", "nl", "nt", "ntd", "ntw", "ntb", "rw",
         )
 
         private fun byTurn(k: Map<String, Double>, prefix: String): Map<Int, HybridHorizon> =
@@ -295,6 +325,18 @@ data class HybridConfig(
                 dealMass = k["dealP"] ?: d.dealMass,
                 budgetMs = k["ms"]?.toLong() ?: d.budgetMs,
                 equilibrium = k["eq"]?.toInt() ?: d.equilibrium,
+                actFirst = k["act"]?.let { it != 0.0 } ?: d.actFirst,
+                joint = k["joint"]?.toInt() ?: d.joint,
+                jointRows = k["jr"]?.toInt() ?: d.jointRows,
+                stageRows = k["st"]?.toInt() ?: d.stageRows,
+                stageDepth = k["std"]?.toInt() ?: d.stageDepth,
+                rootWindow = k["rw"]?.let { it != 0.0 } ?: d.rootWindow,
+                nextRows = k["nt"]?.toInt() ?: d.nextRows,
+                nextDeals = k["ntd"]?.toInt() ?: d.nextDeals,
+                nextWidth = k["ntw"]?.toInt() ?: d.nextWidth,
+                nextBlend = k["ntb"] ?: d.nextBlend,
+                netLook = k["nl"]?.toInt() ?: d.netLook,
+                stageEnemy = k["ste"]?.toInt() ?: d.stageEnemy,
             )
         }
     }

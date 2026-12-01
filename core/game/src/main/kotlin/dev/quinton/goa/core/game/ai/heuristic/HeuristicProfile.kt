@@ -1,6 +1,8 @@
 package dev.quinton.goa.core.game.ai.heuristic
 
 import dev.quinton.goa.core.game.AiStrength
+import dev.quinton.goa.core.game.engine.EngineSession
+import dev.quinton.goa.core.model.match.Team
 
 /**
  * What a strength notices (ADR-085, DESIGN.md). The same playbook runs at every strength;
@@ -71,6 +73,12 @@ data class HeuristicProfile(
      * every rule reads its default through [knob].
      */
     val tune: Map<String, Double> = emptyMap(),
+    /**
+     * What scores the end of a rest-of-turn look in place of [HEval], on its coin scale: the hybrid search's
+     * playouts ask the learned leaf (`nl`, [dev.quinton.goa.core.game.ai.hybrid.HybridConfig.netLook]). Null in
+     * the book's own play.
+     */
+    val lookScore: ((EngineSession, Team) -> Double)? = null,
 ) {
     /** [tune]'s value for [name], or [default]. */
     fun knob(name: String, default: Double): Double = tune[name] ?: default

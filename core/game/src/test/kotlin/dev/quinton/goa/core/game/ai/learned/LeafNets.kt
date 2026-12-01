@@ -89,6 +89,18 @@ internal object LeafNets {
         return when (spec[0]) {
             'h' -> HeuristicAi(strength, seed, tune = knobs)
 
+            // The book with nets (NET6 unless `net=`) scoring its rest-of-turn looks (the hill climb, 2026-12-01).
+            'n' -> {
+                val make = evaluator(net ?: "avg(cur1,cur2,cur3,g1,g2,g3)")
+                var cache: Pair<EngineData, PositionEvaluator>? = null
+                val score = { s: dev.quinton.goa.core.game.engine.EngineSession, t: dev.quinton.goa.core.model.match.Team ->
+                    val data = s.engineData
+                    val e = cache?.takeIf { it.first === data }?.second ?: make(data).also { cache = data to it }
+                    e.evaluate(s.state, t)
+                }
+                HeuristicAi(strength, seed, tune = knobs, profileEdit = { it.copy(lookScore = score) })
+            }
+
             'x' -> {
                 val runner = if (threads > 1) ThreadRunner(threads) else SampleRunner.SEQUENTIAL
                 HybridAi(seed, knobs, runner).also { h -> net?.let { h.leafOverride = evaluator(it) } }

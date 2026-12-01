@@ -6,6 +6,7 @@ import dev.quinton.goa.core.game.AnswerResult
 import dev.quinton.goa.core.game.TestData
 import dev.quinton.goa.core.game.ai.AiHarness
 import dev.quinton.goa.core.game.ai.AiPlayers
+import dev.quinton.goa.core.game.ai.SampleRunner
 import dev.quinton.goa.core.game.ai.ThreadRunner
 import dev.quinton.goa.core.game.engine.EngineSession
 import dev.quinton.goa.core.model.match.Team
@@ -110,6 +111,43 @@ class HybridSearchTest {
                 assertThat(s.answer(d.id, a)).isInstanceOf(AnswerResult.Accepted::class.java)
             }
             assertThat(compared).isEqualTo(DECISIONS)
+        }
+    }
+
+    /**
+     * The team's cards together (`joint`), the staged tree (`st`), the next turn (`nt`) and searched ties (`act`):
+     * legal answers, the same on three threads as on one, with the memo off, and with the root window off (`rw`:
+     * it only skips work).
+     */
+    @Test
+    fun `the team search answers alike on any runner, memo and root window`() {
+        ThreadRunner(3).use { threads ->
+            val (red, blue) = AiHarness.mixedLineups(3, seed = 1201L)[1]
+            val s = TestData.engine.newGame(AiHarness.setup(red, blue, AiLevel.EXPERT, AiLevel.EXPERT, Team.RED))
+                as EngineSession
+            val knobs = mapOf(
+                "pol" to 1.0, "scope" to 3.0, "tt" to 1.0, "K" to 2.0, "Ko" to 1.0, "deal" to 2.0, "td" to 1.0,
+                "tw" to 2.0, "branch" to 0.0, "restSpaces" to 2.0, "top" to 2.0, "topS" to 2.0, "topU" to 2.0,
+                "joint" to 2.0, "st" to 2.0, "std" to 1.0, "nt" to 2.0, "ntd" to 1.0, "ntw" to 1.0, "act" to 1.0,
+                "omni" to 1.0,
+            )
+            fun team(k: Map<String, Double>, r: SampleRunner = SampleRunner.SEQUENTIAL) =
+                mapOf(Team.RED to HybridAi(7L, k, r), Team.BLUE to HybridAi(8L, k, r))
+            val one = team(knobs)
+            val others = listOf(team(knobs, threads), team(knobs + ("tt" to 0.0)), team(knobs + ("rw" to 0.0)))
+            var compared = 0
+            while (compared < DECISIONS) {
+                val d = s.pending ?: break
+                val a = one.getValue(d.team).choose(s, d)
+                assertThat(d.options).contains(a)
+                if (d.options.size > 1) {
+                    for (o in others) assertThat(o.getValue(d.team).choose(s, d)).isEqualTo(a)
+                    compared++
+                }
+                assertThat(s.answer(d.id, a)).isInstanceOf(AnswerResult.Accepted::class.java)
+            }
+            assertThat(compared).isEqualTo(DECISIONS)
+            for (h in one.values) assertThat(h.fallbacks.values.sum()).isEqualTo(0)
         }
     }
 

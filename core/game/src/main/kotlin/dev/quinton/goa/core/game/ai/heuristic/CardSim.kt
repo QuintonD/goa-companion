@@ -331,6 +331,7 @@ internal object CardSim {
         override fun strike(f: EngineSession, d: Decision): Double = strikeOf(ctx, f, d, Int.MAX_VALUE)
 
         override fun score(f: EngineSession, strike: Double): Double {
+            ctx.profile.lookScore?.let { return it(f, ctx.team) + strike }
             val e = HContext(f, f.pending, ctx.team, ctx.profile, ctx.playbooks, seen = ctx.seen, finishing = true)
             return HEval.evaluate(e, ctx.team) + strike
         }

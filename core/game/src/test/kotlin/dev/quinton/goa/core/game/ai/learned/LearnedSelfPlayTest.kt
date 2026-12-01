@@ -130,12 +130,18 @@ class LearnedSelfPlayTest {
 
     /** ε-exploration at the level-up questions, seeded per decision. */
     private fun explore(player: AiPlayer, seed: Long): AiPlayer {
-        val eps = System.getenv("AI_EPS_UPGRADE")?.toDouble() ?: return player
+        val eps = System.getenv("AI_EPS_UPGRADE")?.toDouble() ?: 0.0
+        // `AI_EPS`: that share of every question is answered at random (positions the policy would not reach).
+        val any = System.getenv("AI_EPS")?.toDouble() ?: 0.0
+        if (eps == 0.0 && any == 0.0) return player
         return object : AiPlayer {
             override fun choose(session: GameSession, decision: Decision, cancelled: () -> Boolean): Choice {
                 if (decision.kind == DecisionKind.UPGRADE_CARD || decision.kind == DecisionKind.KEEP_UPGRADE) {
                     val rng = Random(seed * 1_000_003L + decision.id)
                     if (rng.nextDouble() < eps) return decision.options[rng.nextInt(decision.options.size)]
+                } else if (any > 0.0) {
+                    val rng = Random(seed * 1_000_003L + decision.id)
+                    if (rng.nextDouble() < any) return decision.options[rng.nextInt(decision.options.size)]
                 }
                 return player.choose(session, decision, cancelled)
             }

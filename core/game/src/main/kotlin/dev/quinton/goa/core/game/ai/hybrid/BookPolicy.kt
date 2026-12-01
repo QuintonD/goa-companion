@@ -41,6 +41,8 @@ internal class BookPolicy(
      * False only to measure the old behaviour (knob `hide=0`).
      */
     private val hide: Boolean = true,
+    /** Scores its rest-of-turn looks ([HybridConfig.netLook]); null: HEval. */
+    lookScore: ((EngineSession, Team) -> Double)? = null,
 ) {
     private val quiet = tune + mapOf("temp" to 0.0, "mix" to 0.0)
 
@@ -48,7 +50,7 @@ internal class BookPolicy(
     val fallbacks: Fallbacks = Fallbacks()
 
     /** h10 as it plays, on the given copy. */
-    val full = HeuristicAi(10, seed, tune = quiet)
+    val full = HeuristicAi(10, seed, tune = quiet, profileEdit = { it.copy(lookScore = lookScore) })
 
     /** h10's rules with looks only where the text is opaque: card plays from static scores. */
     val static = HeuristicAi(
