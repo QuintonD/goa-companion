@@ -48,7 +48,12 @@ class HeuristicAi(
             initiativeReading = p.on("initiative", p.initiativeReading),
             cardCounting = p.on("counting", p.cardCounting),
             temperature = p.knob("temp", p.temperature),
-        ).let(profileEdit)
+        ).let(profileEdit).let { p ->
+            // The learned leaf in the book's own looks (ADR-090): by strength, or knob `nl`; a search's playout
+            // book brings its own [HeuristicProfile.lookScore].
+            val nets = p.knob("nl", p.netLooks.toDouble()).toInt()
+            if (p.lookScore != null || nets <= 0) p else p.copy(netLooks = nets, lookScore = NetLook.of(nets))
+        }
     }
 
     /** Diagnostics only: receives a line per looked-at decision with each option's value. */
@@ -157,7 +162,12 @@ class HeuristicAi(
                 else -> null
             }
             // With the learned leaf the position says it all; the book's extras are measured by knob `nlc`.
-            val extra = if (rest && profile.lookScore != null) profile.knob("nlc", 1.0) else 1.0
+            // The book's own net looks drop them by default (measured 64.5% against 60.0% with them, ADR-089).
+            val extra = if (rest && profile.lookScore != null) {
+                profile.knob("nlc", if (profile.netLooks > 0) 0.0 else 1.0)
+            } else {
+                1.0
+            }
             values += (turn ?: Lookahead.value(ctx, d, o)) +
                 if (extra == 0.0) {
                     0.0

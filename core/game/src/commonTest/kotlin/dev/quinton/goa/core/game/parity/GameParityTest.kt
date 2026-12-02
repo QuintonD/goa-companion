@@ -50,8 +50,9 @@ class GameParityTest {
         /** Strength 10's answers with a choice in [theShippedStrengthTenChoosesAlike] (card plays and the rest). */
         const val SHIPPED_TEN_ANSWERS = 30
 
-        // Re-pinned after the strategy round's merge (Tracks T, W, V on feature/ai-strategy); JVM and Node agree.
-        const val SHIPPED_TEN_HASH = "f487a23653e143a2bb3b782c4055633417e9a8699357df4b7a788e1c9f0fc3f7"
+        // Re-pinned for the ladder climb (ADR-090: strength 9 with the learned looks, 10 with the new opponent model);
+        // JVM and Node agree.
+        const val SHIPPED_TEN_HASH = "486de00eb9f6cad620927e4d55b437cc42b8b166490ef95cd7a6a2301869204f"
     }
 
     @Test

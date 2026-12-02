@@ -297,10 +297,11 @@ internal object CardSim {
 
         override fun strike(f: EngineSession, d: Decision): Double = strikeOf(ctx, f, d, Int.MAX_VALUE)
 
-        override fun score(f: EngineSession, strike: Double): Double {
-            val e = HContext(f, f.pending, ctx.team, ctx.profile, ctx.playbooks, seen = ctx.seen, finishing = true)
-            return HEval.evaluate(e, ctx.team) + strike
-        }
+        override fun score(f: EngineSession, strike: Double): Double =
+            NetLook.mix(ctx, ctx.profile.knob("nlt", 0.0), { f.state }) {
+                val e = HContext(f, f.pending, ctx.team, ctx.profile, ctx.playbooks, seen = ctx.seen, finishing = true)
+                HEval.evaluate(e, ctx.team)
+            } + strike
     }
 
     /**
@@ -331,7 +332,7 @@ internal object CardSim {
         override fun strike(f: EngineSession, d: Decision): Double = strikeOf(ctx, f, d, Int.MAX_VALUE)
 
         override fun score(f: EngineSession, strike: Double): Double {
-            ctx.profile.lookScore?.let { return it(f, ctx.team) + strike }
+            ctx.profile.lookScore?.let { return it.score(f.engineData, f.state, ctx.team) + strike }
             val e = HContext(f, f.pending, ctx.team, ctx.profile, ctx.playbooks, seen = ctx.seen, finishing = true)
             return HEval.evaluate(e, ctx.team) + strike
         }
@@ -600,7 +601,8 @@ internal object CardSim {
         val exposure = after?.let { ctx.seat to e.exposureSplit(ctx.seat, origin, it, init) }
         // An enemy who acts first and defeats us where we stand takes the strike away (G2, G8).
         val first = if (origin != null) e.defeatBefore(ctx.seat, origin, init) else 0.0
-        return HEval.evaluate(e, ctx.team, exposure) + strike * (1.0 - first)
+        return NetLook.mix(ctx, ctx.profile.knob("nla", 0.0), { end }) { HEval.evaluate(e, ctx.team, exposure) } +
+            strike * (1.0 - first)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -827,7 +829,8 @@ internal object CardSim {
         val stands = end.hero(ctx.seat)?.at
         val exposure = stands?.let { ctx.seat to e.exposureSplit(ctx.seat, origin, it, init) }
         val first = if (origin != null) e.defeatBefore(ctx.seat, origin, init) else 0.0
-        return HEval.evaluate(e, ctx.team, exposure) + strike * (1.0 - first) + team.prior.strike +
+        return NetLook.mix(ctx, ctx.profile.knob("nla", 0.0), { end }) { HEval.evaluate(e, ctx.team, exposure) } +
+            strike * (1.0 - first) + team.prior.strike +
             (after?.strike ?: 0.0)
     }
 
@@ -840,7 +843,12 @@ internal object CardSim {
      */
     private fun fullBook(ctx: HContext, f: EngineSession, d: Decision): Choice? {
         val ai = ctx.memo.getOrPut(FULL_BOOK) {
-            val p = ctx.profile.copy(turnRest = false, revealSamples = 0, tune = ctx.profile.tune - NESTED_KNOBS)
+            val p = ctx.profile.copy(
+                turnRest = false,
+                revealSamples = 0,
+                tune = ctx.profile.tune - NESTED_KNOBS,
+                defaults = ctx.profile.defaults - NESTED_KNOBS,
+            )
             HeuristicAi(p.strength, 0L, tune = p.tune, profileEdit = { p }, playbooks = ctx.playbooks)
         } as HeuristicAi
         return try {

@@ -272,6 +272,6 @@ class WaveRulesTest {
         val OTHERS_OFF = mapOf("team" to 0.0, "plan" to 0.0)
 
         /** The book before the strategy round (every layer of it off). */
-        val BASELINE = OTHERS_OFF + ("wave" to 0.0)
+        val BASELINE = OTHERS_OFF + ("wave" to 0.0) + ("nl" to 0.0) + ("restHidden" to 0.0)
     }
 }

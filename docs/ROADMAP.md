@@ -605,6 +605,13 @@ passes (including an in-place upgrade from the morning build with real data). Ev
   released as 0.19.0 — 2026-12-02
 - [ ] 3v3 measurement; the browser's think time at strength 11; device check
 
+## M37 — Ladder climb: strength 11's learnings in 7–10 (ADR-090) — built, JVM-tested; not verified on device
+- [x] Strength 10 deals the enemy's hidden cards from the book's card looks at a soft temperature (the old model scored
+  below a uniform guess offline): 58.3% against the old 10 (192 paired games); 7–9 score their looks with the learned
+  leaf, 8 takes the rest-of-turn look: each 67–76% against its old self, ladder 6 < 7 < 8 < 9 < 10 in order — 2026-12-02,
+  JVM games only
+- [ ] 3v3 measurement of strength 10; the browser's think time at 7–9; device check
+
 ## M5 — Polish & release readiness
 - [x] Accessibility pass: ATF checks on 25 screens (no errors), contrast fixes, TalkBack labels, font scale 2.0 screenshots — 2026-10-17 (emulator/JVM)
 - [ ] Tablet sanity check

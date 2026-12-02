@@ -13,6 +13,7 @@ import dev.quinton.goa.core.game.ai.heuristic.HContext
 import dev.quinton.goa.core.game.ai.heuristic.HeroPlaybooks
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicAi
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicProfile
+import dev.quinton.goa.core.game.ai.heuristic.LookScore
 import dev.quinton.goa.core.game.engine.EngineData
 import dev.quinton.goa.core.game.engine.EngineSession
 import dev.quinton.goa.core.game.engine.GameState
@@ -42,7 +43,7 @@ internal class BookPolicy(
      */
     private val hide: Boolean = true,
     /** Scores its rest-of-turn looks ([HybridConfig.netLook]); null: HEval. */
-    lookScore: ((EngineSession, Team) -> Double)? = null,
+    lookScore: LookScore? = null,
 ) {
     private val quiet = tune + mapOf("temp" to 0.0, "mix" to 0.0)
 
@@ -152,25 +153,8 @@ internal class BookPolicy(
         seen: (Team) -> Map<String, Set<String>>,
     ): List<Double>? {
         if (model <= 0 || pool.size <= 1) return null
-        val h = state.hero(heroId) ?: return null
         return try {
-            val view = state.copy()
-            if (hide) HiddenCards.hideFrom(view, h.team)
-            val session = EngineSession(data, setup, view)
-            val d = Decision(
-                id = -1L - pool.size,
-                seat = heroId,
-                team = h.team,
-                kind = DecisionKind.PLAY_CARD,
-                prompt = "Play a card",
-                options = pool.map { Choice.Card(it) },
-            )
-            val ctx = HContext(session, d, h.team, profile, seen = seen(h.team), stateOverride = view)
-            val values = if (model >= 2) {
-                cardValuesOn(ctx, d) ?: staticOn(ctx, d)
-            } else {
-                staticOn(ctx, d)
-            }
+            val values = modelValues(data, setup, state, heroId, pool, model, seen) ?: return null
             val best = values.max()
             val soft = values.map { PortableMath.exp((it - best) / tau) }
             val sum = soft.sum()
@@ -180,6 +164,36 @@ internal class BookPolicy(
         } catch (_: Exception) {
             fallbacks.model.incrementAndFetch()
             null
+        }
+    }
+
+    /** The book's value of each card of [pool] for [heroId], before [playWeights]' softmax (tests: the model probe). */
+    internal fun modelValues(
+        data: EngineData,
+        setup: GameSetup,
+        state: GameState,
+        heroId: String,
+        pool: List<String>,
+        model: Int,
+        seen: (Team) -> Map<String, Set<String>>,
+    ): DoubleArray? {
+        val h = state.hero(heroId) ?: return null
+        val view = state.copy()
+        if (hide) HiddenCards.hideFrom(view, h.team)
+        val session = EngineSession(data, setup, view)
+        val d = Decision(
+            id = -1L - pool.size,
+            seat = heroId,
+            team = h.team,
+            kind = DecisionKind.PLAY_CARD,
+            prompt = "Play a card",
+            options = pool.map { Choice.Card(it) },
+        )
+        val ctx = HContext(session, d, h.team, profile, seen = seen(h.team), stateOverride = view)
+        return if (model >= 2) {
+            cardValuesOn(ctx, d) ?: staticOn(ctx, d)
+        } else {
+            staticOn(ctx, d)
         }
     }
 

@@ -1,8 +1,6 @@
 package dev.quinton.goa.core.game.ai.heuristic
 
 import dev.quinton.goa.core.game.AiStrength
-import dev.quinton.goa.core.game.engine.EngineSession
-import dev.quinton.goa.core.model.match.Team
 
 /**
  * What a strength notices (ADR-085, DESIGN.md). The same playbook runs at every strength;
@@ -74,17 +72,27 @@ data class HeuristicProfile(
      */
     val tune: Map<String, Double> = emptyMap(),
     /**
-     * What scores the end of a rest-of-turn look in place of [HEval], on its coin scale: the hybrid search's
-     * playouts ask the learned leaf (`nl`, [dev.quinton.goa.core.game.ai.hybrid.HybridConfig.netLook]). Null in
-     * the book's own play.
+     * What scores the end of a rest-of-turn look in place of [HEval], on its coin scale: the learned leaf ([NetLook]).
+     * The hybrid search's playouts set it (`nl`, [dev.quinton.goa.core.game.ai.hybrid.HybridConfig.netLook]); the
+     * book's own play from [netLooks] (or knob `nl`). Knobs `nlt`, `nlv`, `nla` mix it into the other looks.
      */
-    val lookScore: ((EngineSession, Team) -> Double)? = null,
+    val lookScore: LookScore? = null,
+    /**
+     * How many of NET6's nets score the book's own looks ([lookScore], ADR-090); 0 is [HEval] alone. Knob `nl`.
+     * The search sets its playout book's [lookScore] itself and leaves this 0.
+     */
+    val netLooks: Int = 0,
+    /**
+     * This strength's own knob values (the ladder climb, ADR-090): what [knob] and [on] read when [tune] does not
+     * name the knob. Empty from strength 10 up (the search's book).
+     */
+    val defaults: Map<String, Double> = emptyMap(),
 ) {
-    /** [tune]'s value for [name], or [default]. */
-    fun knob(name: String, default: Double): Double = tune[name] ?: default
+    /** [tune]'s value for [name], else this strength's [defaults], else [default]. */
+    fun knob(name: String, default: Double): Double = tune[name] ?: defaults[name] ?: default
 
     /** [knob] read as a switch: on when the value is positive. */
-    fun on(name: String, default: Boolean): Boolean = tune[name]?.let { it > 0.0 } ?: default
+    fun on(name: String, default: Boolean): Boolean = (tune[name] ?: defaults[name])?.let { it > 0.0 } ?: default
 
     /*
      * Knob defaults by strength, one row per track layer (read through [on]; `<master>=0` turns a whole track off).
@@ -160,6 +168,7 @@ data class HeuristicProfile(
                 temp = 0.12,
                 gap = 0.7,
                 slip = 0.0,
+                defaults = NET_SEVEN,
             )
 
             8 -> row(
@@ -174,6 +183,7 @@ data class HeuristicProfile(
                 temp = 0.05,
                 gap = 0.4,
                 slip = 0.0,
+                defaults = NET_EIGHT,
             )
 
             9 -> row(
@@ -192,6 +202,7 @@ data class HeuristicProfile(
                 temp = 0.0,
                 gap = 0.0,
                 slip = 0.0,
+                defaults = NET_REST,
             )
 
             else -> row(
@@ -231,6 +242,7 @@ data class HeuristicProfile(
             gap: Double,
             slip: Double,
             blind: Double = 0.0,
+            defaults: Map<String, Double> = emptyMap(),
         ) = HeuristicProfile(
             strength = strength,
             threatMap = threat,
@@ -252,6 +264,33 @@ data class HeuristicProfile(
             maxGap = gap,
             slipRate = slip,
             blindRate = blind,
+            defaults = defaults,
         )
+
+        /**
+         * The ladder climb (ADR-090), strength 7: the learned leaf ([NetLook], NET6) scores half of the look at the
+         * rest of our own action (`nlt` 0.5; HEval keeps the other half, whose lane and push terms see what a look that
+         * stops at the end of our action cannot: at full weight 7 hit a hero on the last wave and lost the push,
+         * `LastPushBookTest`). 67.0% against the old 7 (200 games, line-ups 1100-1199).
+         */
+        private val NET_SEVEN: Map<String, Double> = mapOf("nl" to 6.0, "nlt" to 0.5)
+
+        /**
+         * Strength 8: the rest-of-turn look (F1, until now from 9 only), scored by the learned leaf, and half of each
+         * card look; and 9's `wave.even` (a hit on a hero whose defense is hidden plays the turn on instead of
+         * stopping, so both targets are judged at the same horizon: without it 8 hit a hero on the last wave and lost
+         * the push, `LastPushBookTest`). Before the climb 8 and 7 differed only in their noise (8 against 7 47.0%, 200
+         * games); with the net 7 caught up with any 8 that only looked at its own action, so 8 takes the next layer of
+         * 9's. 76.0% against the old 8; 8 over 7 55.5%, 9 over 8 59.0% (200 games each).
+         */
+        private val NET_EIGHT: Map<String, Double> =
+            mapOf("nl" to 6.0, "nla" to 0.5, "rest" to 1.0, "wave" to 1.0, "wave.even" to 1.0)
+
+        /**
+         * Strength 9: the learned leaf scores its rest-of-turn looks (strength 11's playout book, ADR-089) with no book
+         * extras (`nlc` 0), and half of each card look; the look plays on through an enemy's defense or discard with
+         * the hand it sampled (`restHidden`) instead of pricing it from the pool. 68.0% against the old 9 (200 games).
+         */
+        private val NET_REST: Map<String, Double> = mapOf("nl" to 6.0, "nla" to 0.5, "restHidden" to 1.0)
     }
 }

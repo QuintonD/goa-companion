@@ -134,6 +134,12 @@ object AiPlayers {
         "restSpaces" to 6.0,
         "6.cap" to 8.0,
         "lpx" to 1.0,
+        // The ladder climb (ADR-090): the enemies' hidden cards dealt from the book's card looks (`model` 2) at a soft
+        // temperature (`tau` 8 coins), not its static scores at 2. On 20,662 recorded card plays of a searched player
+        // the old model scored below a uniform guess (-1.456 against -1.213 nats a play), this one -1.053.
+        // 112/192 (58.3%) against the strength 10 before it, +2.5% think time.
+        "model" to 2.0,
+        "tau" to 8.0,
         // Track T (strategy round): team play stays off in strength 10's book (root and playouts) until the
         // integrator measures it there: with it on, LastPushSearchTest's game 613 position flips (the search plays
         // Silver). `team=1` turns it on; `p.team.joint=0` would keep the joint card choice out of the playouts.

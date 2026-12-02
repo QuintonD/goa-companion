@@ -98,7 +98,8 @@ class LastPushBookTest {
         assertWithMessage("hit Arien").that(onHero.state.winner).isEqualTo(Team.BLUE)
         assertWithMessage("hit Arien").that(onHero.state.winReason).isEqualTo(WinReason.LAST_PUSH)
         assertWithMessage("hit the minion").that(roundEnd(s, minion).state.winner).isNull()
-        for (strength in listOf(10, 8, 5)) {
+        // 7 and 9 since the ladder climb (ADR-090): a look scored by the learned leaf alone missed it at 7 and 8.
+        for (strength in listOf(10, 9, 8, 7, 5)) {
             assertWithMessage("h$strength").that(bookTarget(s, strength)).isEqualTo(minion)
         }
     }
@@ -111,7 +112,7 @@ class LastPushBookTest {
         val won = roundEnd(s, minion)
         assertWithMessage("hit the minion").that(won.state.winner).isEqualTo(Team.RED)
         assertWithMessage("hit Arien").that(roundEnd(s, "arien").state.winner).isNull()
-        for (strength in listOf(10, 8, 5)) {
+        for (strength in listOf(10, 9, 8, 7, 5)) {
             assertWithMessage("h$strength").that(bookTarget(s, strength)).isEqualTo(minion)
         }
     }

@@ -1886,3 +1886,72 @@ Strength 10 with the same knobs against strength 10: 103/192 (53.6%, line-ups 60
 value as its alpha, so a candidate that cannot beat it stops early. Answers identical on six replayed games and in
 `HybridSearchTest`; strength 11's non-card questions 20% faster (e.g. spaces 443 → 342 ms mean). A shared in-search memo
 was measured too (2%) and not kept.
+
+## Ladder climb: strength 11's learnings in strengths 7–10 (2026-12-02, ADR-090)
+
+Branch `feature/ai-ladder`. Same bench (`ClimbBench`), line-ups 1000–1099 to screen, 1100–1199 to confirm and for the
+ladder; `h<n>` is the book at that strength with `+knob=value`. In the rows below `h9` etc. are the books before the
+climb (after it, the old rows are `h9+nl=0+restHidden=0`, `h8+nl=0+rest=0`, `h7+nl=0`).
+
+**Strength 10's opponent model, offline** (`ai/hybrid/ModelProbe.kt`: `BookPolicy.modelValues` at every card play of
+the `s10+deal=2+K=8` side in 448 recorded games, `~/.goa-qa/climb/data/s11.jsonl`, 20,662 plays; log-likelihood of
+the card played, 15% uniform share as in the search; uniform −1.213):
+
+| Model | τ 2 | 4 | 8 | 16 | 32 | top-1 | ms a call |
+|---|---|---|---|---|---|---|---|
+| `model=1` (shipped: static card scores, τ 2) | −1.456 | −1.347 | −1.256 | −1.193 | −1.169 | 45.0% | 0.3 |
+| `model=2` (card looks) | −1.165 | −1.089 | **−1.053** | −1.063 | −1.098 | 57.2% | 11.3 |
+| `model=2+nl=6+nla=0.5` | −1.129 | −1.062 | −1.047 | −1.074 | −1.116 | 57.2% | 37.0 |
+
+`s10+model=2+tau=8` against `s10`: 57/96 (line-ups 1000–1047) and 55/96 (1048–1095), together **112/192 (58.3%)**;
+mirrored pairs won both 29, lost both 13, split 54. Seconds a game 93.1 against 90.0 (first set). Shipped.
+
+**The book with the learned leaf** (each against the same strength before the climb, 200 games, line-ups 1000–1099):
+
+| Variant | Won | ms an answer (mean) |
+|---|---|---|
+| `h9+nl=6` (rest looks scored by NET6, `nlc` 0) | 114 (57.0%) | 22 |
+| `h9+nl=6+nla=1` / `+nla=0.5` (and the card look) | 109 / 120 | 28 / 27 |
+| `h9+restHidden=1` (alone) | 105 (52.5%) | 13 |
+| `h9+nl=6+restHidden=1` / `+branch=2` | 127 / 127 | 17 / 19 |
+| **`h9+nl=6+nla=0.5+restHidden=1`** | **135 (67.5%)**; held out 1100–1199: 136 (68.0%) | 23 |
+| `h9+nl=6+restHidden=1+branch=2` / `+nla=0.5` | 124 / 131 | 20 / 27 |
+| `h8+nl=6+nlt=1` (own-action look scored by NET6) | 122 (61.0%) | 6 |
+| `h8+nl=6+nla=1` / `+nlt=1+nla=1` / `+nlt=1+nla=0.5` | 99 / 133 / 130 | 7 / 9 / 6 |
+| `h7+nl=6+nlt=1+nla=1` / held out `+nla=0.5` | 116 (58.0%) / 126 (63.0%) | 9 |
+| `h7+nl=6+nlt=0.5` (held out) | 134 (67.0%) | 7 |
+| `h6+nl=6+nlt=1+nla=1(+nlv=1)` / `h5+…+nlv=1` | 102 / 102 / 102 (51.0%) | 5 |
+
+**The ladder, first rows** (line-ups 1100–1199; 9 `nl=6+nla=0.5+restHidden=1`, 8 `rest=1+nl=6+nla=0.5`, 7
+`nl=6+nlt=1+nla=0.5`):
+
+| Match | 2v2 (200) | 3v3 (100, 1100–1149) |
+|---|---|---|
+| old 8 vs old 7 | 94 (47.0%): no step before the climb | |
+| 8 with 7's recipe (`nl=6+nlt=1+nla=0.5`) vs this 7 | 97 (48.5%), and vs `h7+nl=6+nlt=0.5` 102: no step | |
+| 8 vs 7 | 117 (58.5%) | 54 |
+| 9 vs 8 | 127 (63.5%) | 61 |
+| 7 vs 6 | 140 (70.0%) | |
+| 8 vs old 8 | 132 (66.0%) | 64 |
+| 9 vs old 9 / 7 vs old 7 | | 72 / 66 |
+| **new 10 vs new 9** | **56/64 (87.5%)**, line-ups 1100–1131 | |
+
+**A position the leaf alone gets wrong.** The core gate's `LastPushBookTest` (behind on the last wave, turn 4: hitting
+Arien loses the push at the round's end, the minion keeps the game going) failed at 8: the hero line's look stopped at
+Arien's hidden defense and priced the hit from the pool, while the minion line played on through the round end. 9 has
+`wave.even` (Track W: the turn goes on after a hidden defense) and `restHidden`; either fixes 8 (probed: `8+wave=1+
+wave.even=1`, `8+restHidden=1`). 7 at `nlt=1` failed too (its look ends with our own action, and the net alone drops
+HEval's lane terms); `nlt=0.5` or `0.25` answers right. The test now checks 5, 7, 8, 9 and 10.
+
+**The ladder as shipped** (9 as above; 8 `rest=1+nl=6+nla=0.5+wave=1+wave.even=1`; 7 `nl=6+nlt=0.5`; line-ups
+1100–1199, 200 games each):
+
+| Match | 2v2 | 3v3 |
+|---|---|---|
+| 8 vs old 8 | **152 (76.0%)** | |
+| 7 vs old 7 | 134 (67.0%) | |
+| 8 vs 7 | 111 (55.5%) | 119 (59.5%) |
+| 9 vs 8 | 118 (59.0%) | 123 (61.5%) |
+| 7 vs 6 | 147 (73.5%) | |
+
+The shipped defaults replay the measured knob variants game for game (same hashes on line-ups 1100–1103).

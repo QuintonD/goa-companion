@@ -64,7 +64,8 @@ object Lookahead {
                 seen = ctx.seen,
                 finishing = true,
             )
-            HEval.evaluate(after, ctx.team) + (hidden?.let { pooled(after, it) } ?: 0.0)
+            NetLook.mix(ctx, ctx.profile.knob("nlv", 0.0), { fork.state }) { HEval.evaluate(after, ctx.team) } +
+                (hidden?.let { pooled(after, it) } ?: 0.0)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

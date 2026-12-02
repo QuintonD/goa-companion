@@ -21,6 +21,7 @@ import dev.quinton.goa.core.game.ai.WinChance
 import dev.quinton.goa.core.game.ai.heuristic.HContext
 import dev.quinton.goa.core.game.ai.heuristic.HEval
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicAi
+import dev.quinton.goa.core.game.ai.heuristic.NetLook
 import dev.quinton.goa.core.game.engine.Determinizer
 import dev.quinton.goa.core.game.engine.EngineData
 import dev.quinton.goa.core.game.engine.EngineSession
@@ -111,19 +112,9 @@ class HybridAi(
 
     /** h10: the answer to everything the search does not take, and the fallback. */
     val book: HeuristicAi = HeuristicAi(10, seed, tune = rootTune)
-    private val policy = BookPolicy(seed, playoutTune, hide = config2.hide, lookScore = lookScore(config2.netLook))
 
-    /** The learned leaf for the playout book's rest-of-turn looks ([HybridConfig.netLook]), or null. */
-    private fun lookScore(nets: Int): ((EngineSession, Team) -> Double)? {
-        if (nets <= 0) return null
-        var cache: Pair<EngineData, NetEvaluator>? = null
-        return { s, team ->
-            val data = s.engineData
-            val e = cache?.takeIf { it.first === data }?.second
-                ?: NetEvaluator(data, LearnedNet.ENSEMBLE_6.take(nets)).also { cache = data to it }
-            e.evaluate(s.state, team)
-        }
-    }
+    /** The playout book; its rest-of-turn looks scored by the learned leaf with `nl` ([HybridConfig.netLook]). */
+    private val policy = BookPolicy(seed, playoutTune, hide = config2.hide, lookScore = NetLook.of(config2.netLook))
 
     /** Measurement only: the playout book as a player. */
     internal val netBook: HeuristicAi get() = policy.full

@@ -13,6 +13,7 @@ import dev.quinton.goa.core.game.ai.AiPlayers
 import dev.quinton.goa.core.game.ai.LearnedNet
 import dev.quinton.goa.core.game.ai.NetEvaluator
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicAi
+import dev.quinton.goa.core.game.ai.heuristic.LookScore
 import dev.quinton.goa.core.game.ai.learned.Learned
 import dev.quinton.goa.core.game.ai.learned.Learned.answers
 import dev.quinton.goa.core.game.engine.EngineData
@@ -74,12 +75,12 @@ object ClimbBench {
 
     private fun netsOf(i: Int): List<LearnedNet> = SETS[i]
 
-    private fun score(nets: List<LearnedNet>): (EngineSession, Team) -> Double {
+    private fun score(nets: List<LearnedNet>): LookScore {
         var cache: Pair<EngineData, NetEvaluator>? = null
-        return { s, team ->
-            val e = cache?.takeIf { it.first === s.engineData }?.second
-                ?: NetEvaluator(s.engineData, nets).also { cache = s.engineData to it }
-            e.evaluate(s.state, team)
+        return LookScore { data, state, team ->
+            val e = cache?.takeIf { it.first === data }?.second
+                ?: NetEvaluator(data, nets).also { cache = data to it }
+            e.evaluate(state, team)
         }
     }
 

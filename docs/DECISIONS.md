@@ -3202,3 +3202,52 @@ strength 11's think time unbudgeted (it was using little of its budget); card pl
 (the parity transcripts hold). Kept as knobs, measured level or worse and off: `joint` (the team's cards together),
 `st`/`std` (staged tree), `nt` (next turn), `act` (searched initiative ties), `lw=3` on the last wave. Retrained nets
 (on-policy games of the net-scored book) did not beat NET6. 3v3 is not measured; nothing is verified on the device.
+
+## ADR-090 — The ladder climb: strength 11's learned looks in strengths 7–9, a calibrated opponent model in 10 (2026-12-02)
+
+**Context.** The owner (2026-12-02): "use strength 11 and the learnings we got there to improve the other ai strengths
+too. Hill climb on this." Strength 11's levers (ADR-089) were the playout book's looks scored by the learned leaf
+(NET6) and a soft enemy tree; the same two knobs in strength 10 had measured level (103/192) at 1.6× the time. The
+reason: strength 11 chooses its cards last and knows them, so the play after the reveal limits it; strength 10 must
+still guess the enemy's card. Strengths 1–9 are the book alone, whose looks are scored by HEval.
+
+**Decision.**
+- **Strength 10's opponent model** (how it deals the enemy's hidden card at a card play) uses the book's card looks
+  (`model` 2) at a soft temperature (`tau` 8) instead of its static card scores at 2. Checked offline first
+  (`ModelProbe`, the probability given to the card a strength-10 search really played, 20,662 card plays of 448
+  recorded games): the old model −1.456 nats a play, worse than a uniform guess (−1.213); the new one −1.053, top-1
+  57% against 45%. The learned leaf in those looks added little (−1.047) at three times the cost: not used.
+- **The book (strengths 7–9) scores its looks with the learned leaf** (`NetLook`, `HeuristicProfile.netLooks`, knob
+  `nl`; per-strength knob values in `HeuristicProfile.defaults`). 9: the rest-of-turn looks (F1) scored by NET6 with no
+  book extras, half of each card look (`nla` 0.5), and the look plays through an enemy's defense or discard with the
+  hand its determinized copy holds (`restHidden`), not priced from the pool. 8: the rest-of-turn look itself (until now
+  9's alone), scored by NET6, half of each card look, and 9's `wave.even` (a hit on a hero whose defense is hidden plays
+  the turn on instead of stopping there). 7: NET6 scores half of the look at the rest of its own action (`nlt` 0.5).
+  Strengths 1–6 are unchanged: the same recipe measured level at 5 and 6 (51.0%, 200 games each), whose looks stop at
+  the end of an action.
+- A look scored by the leaf alone can miss what only the round's end shows: in `LastPushBookTest`'s last-wave position
+  the first 8 (rest look without `wave.even`: the hero line stopped at the hidden defense, the minion line reached the
+  lost push) and a 7 with the leaf at full weight (its look ends with our action) hit the hero and lost the game. Hence
+  `wave.even` at 8 and half weight at 7; the test now checks 5, 7, 8, 9 and 10.
+- Before the climb 8 and 7 differed only in their noise (8 against 7 47.0%, 200 games): no step. With the net in its
+  own-action look 7 matched an 8 built the same way (48.5%), so 8 takes the rest-of-turn look, the next layer of 9.
+
+**Measured** (`ClimbBench`, mirrored line-ups, paired; RESULTS.md "Ladder climb"):
+
+| | 2v2 | 3v3 |
+|---|---|---|
+| new 10 vs old 10 | **112/192 (58.3%)**, both games of a line-up 29, neither 13 (sign test p ≈ 0.02) | not measured |
+| new 9 vs old 9 | 136/200 (68.0%) held out (135/200 on the screen) | 72/100 |
+| new 8 vs old 8 | **152/200 (76.0%)** | |
+| new 7 vs old 7 | 134/200 (67.0%) | |
+| ladder: 10 > 9 | 56/64 (87.5%) | |
+| 9 > 8 / 8 > 7 / 7 > 6 | 118/200 (59.0%) / 111/200 (55.5%) / 147/200 (73.5%) | 123/200 / 119/200 / — |
+
+Cost: strength 10 +2.5% think time (93 against 90 s a game); the book 7 to 23 ms an answer on the desktop JVM (was
+4 to 13), card plays 8–41 ms.
+
+**Consequences.** Strengths 7–10 answer differently; 1–6 and 11 do not (11 sees the enemy's cards, its deals rarely
+apply). The parity transcripts were re-pinned (JVM = Node). The learned nets now run inside the book on the phone and
+in the browser for 7–9. Knobs kept off: `nlv` (the leaf in one-ply looks), `nla` 1, `branch` 2 at 9 (no gain over the
+chosen rows). The 3v3 rows for 7–9 against their old selves were measured with the first 7 and 8 (72/100, 64/100,
+66/100). 3v3 strength 10 is not measured; nothing is verified on the device.
