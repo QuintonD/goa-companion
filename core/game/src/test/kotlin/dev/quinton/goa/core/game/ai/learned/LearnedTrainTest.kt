@@ -121,7 +121,8 @@ class LearnedTrainTest {
             for (f in files) {
                 val tag = f.nameWithoutExtension
                 val ps = load(f, env("AI_RESOLVED")?.toDouble() ?: 0.0, threads).filter {
-                    System.getenv("AI_DUMP_ALL") != null || it.lineup % 10 == 9 || raw.containsKey("$tag\t${it.game}\t${it.index}")
+                    System.getenv("AI_DUMP_ALL") != null || it.lineup % 10 == 9 ||
+                        raw.containsKey("$tag\t${it.game}\t${it.index}")
                 }
                 for (p in ps) {
                     val x = p.x!!

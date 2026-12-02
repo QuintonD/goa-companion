@@ -58,6 +58,8 @@ import kotlin.random.Random
  * depends on the seed, the decision id, the seat and the session, whatever [runner] runs the samples
  * (a task only writes its own cell; the memo grows between answers, never during one).
  */
+// One search with its stages, its tree and its playouts: the parts share the memo and the counters.
+@Suppress("LargeClass")
 @OptIn(ExperimentalAtomicApi::class)
 class HybridAi(
     private val seed: Long,
@@ -242,7 +244,7 @@ class HybridAi(
     private fun enemiesToPlay(s: GameState, team: Team): Boolean =
         !s.revealed && s.heroes.any { it.team != team && it.unresolved.isEmpty() && it.hand.size > 1 }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun search(
         es: EngineSession,
         d: Decision,
@@ -255,7 +257,9 @@ class HybridAi(
         val n = when {
             // Strength 11's every sample is the one true state (ADR-087).
             book.profile.omniscient -> 1
+
             isPlay -> config.samples
+
             else -> config.otherSamples
         }
         val horizon = horizonFor(es.state, isPlay)
@@ -289,20 +293,30 @@ class HybridAi(
             es, d, team, horizon, seenOf, seenByUs, leafEval, columns, memoOn, snapshot, view, isPlay, cancelled,
         )
         var rows = candidates.map { Row(it) }
-        var got = run.evaluate(rows, if (isPlay) config.treeCard else config.treeDepth, config.treeEnemy)
+        val depth = if (isPlay) config.treeCard else config.treeDepth
+        // With a think time, a tree deeper than two is grown from a depth-2 answer (iterative deepening): the budget
+        // then cuts the deep tree, not the answer. Without one, the deep tree alone (the same answer).
+        val shallow = config.budgetMs > 0 && depth > ANYTIME_DEPTH
+        var got = run.evaluate(rows, if (shallow) ANYTIME_DEPTH else depth, config.treeEnemy)
         if (userCancelled()) return null
         if (got.complete.none { it }) {
             deadlineCuts.incrementAndFetch()
             return own.takeIf { it in d.options }
         }
         var cut = !got.complete.all { it }
+        if (shallow && !cut) {
+            val deep = run.evaluate(rows, depth, config.treeEnemy)
+            if (userCancelled()) return null
+            if (deep.complete.all { it }) got = deep else cut = true
+        }
         val weights = DoubleArray(g) { columns[it].weight }
         if (isPlay && !cut && !es.state.revealed) {
             // The team's cards together ([HybridConfig.joint]): every candidate with every plan of the computer
             // teammates still to choose; a card is worth its best pairing.
             val plans = teammatePlans(first.det, d, es)
             if (plans.size > 1) {
-                val from = if (config.jointRows in 1 until rows.size) best(rows, got.values, weights, config.jointRows) else rows
+                val keep = config.jointRows
+                val from = if (keep in 1 until rows.size) best(rows, got.values, weights, keep) else rows
                 val pairs = from.flatMap { r -> plans.map { Row(r.choice, it) } }
                 val more = run.evaluate(pairs, config.treeCard, config.treeEnemy)
                 if (userCancelled()) return null
@@ -347,7 +361,8 @@ class HybridAi(
             }
         }
         if (cut) deadlineCuts.incrementAndFetch()
-        return decide(d, rows, got.values, columns, samples, weights, dealing, usePrior = isPlay && config.prior != 0.0, rng, es, leafEval, n)
+        val usePrior = isPlay && config.prior != 0.0
+        return decide(d, rows, got.values, columns, samples, weights, dealing, usePrior, rng, es, leafEval, n)
     }
 
     /** One row of a search: our answer, with the cards planned for computer teammates still to choose theirs. */
@@ -378,7 +393,14 @@ class HybridAi(
             if (!waits) continue
             var cards = h.hand.map { it.id }.sorted()
             if (cards.size > config.joint) {
-                val ask = Decision(-1L, h.id, h.team, DecisionKind.PLAY_CARD, "", options = cards.map { Choice.Card(it) })
+                val ask = Decision(
+                    -1L,
+                    h.id,
+                    h.team,
+                    DecisionKind.PLAY_CARD,
+                    "",
+                    options = cards.map { Choice.Card(it) },
+                )
                 val v = policy.staticValues(det, ask, Searcher.seenCards(es, d.team))
                 cards = cards.indices.sortedByDescending { v[it] }.take(config.joint).map { cards[it] }
             }
@@ -492,7 +514,10 @@ class HybridAi(
         f, team, HybridHorizon.TURN, seenOf, salt, null, view, null, leafEval, seenByUs, 0, planned, cancelled,
     )
 
-    /** [f]'s turn played out, then the next one with our best joint answer to the likely enemy cards ([HybridConfig.nextRows]). */
+    /**
+     * [f]'s turn played out, then the next one with our best joint answer to the likely enemy cards
+     * ([HybridConfig.nextRows]).
+     */
     private fun SearchRun.nextTurn(f: EngineSession, salt: Long, planned: Map<String, String>): Double {
         val end = toEnd(f, salt, planned)
         val d = f.pending
@@ -503,7 +528,14 @@ class HybridAi(
         val pools = enemies.map { h -> h.hand.map { it.id }.sorted() }
         val chances = enemies.indices.map { k ->
             val w = policy.playWeights(
-                f.engineData, f.setup, st, enemies[k].id, pools[k], maxOf(1, config.model), config.tau, seenOf,
+                f.engineData,
+                f.setup,
+                st,
+                enemies[k].id,
+                pools[k],
+                maxOf(1, config.model),
+                config.tau,
+                seenOf,
             )
             w?.map { if (it.isFinite() && it > 0) it else 0.0 }?.takeIf { it.sum() > 0 } ?: List(pools[k].size) { 1.0 }
         }
@@ -512,7 +544,14 @@ class HybridAi(
             if (h.team != team || !waits(h)) continue
             var cards = h.hand.map { it.id }.sorted()
             if (cards.size > config.nextWidth) {
-                val ask = Decision(-1L, h.id, h.team, DecisionKind.PLAY_CARD, "", options = cards.map { Choice.Card(it) })
+                val ask = Decision(
+                    -1L,
+                    h.id,
+                    h.team,
+                    DecisionKind.PLAY_CARD,
+                    "",
+                    options = cards.map { Choice.Card(it) },
+                )
                 val v = policy.staticValues(f, ask, seenByUs)
                 cards = cards.indices.sortedByDescending { v[it] }.take(config.nextWidth).map { cards[it] }
             }
@@ -592,7 +631,15 @@ class HybridAi(
         trace?.invoke(
             "${d.seat} ${d.kind} samples=${samples.size}/$n " + candidates.indices.joinToString(" ") { j ->
                 val v = values[j].filter { !it.isNaN() }
-                "${candidates[j]}${rows[j].plan.values}=${if (v.isEmpty()) "-" else (kotlin.math.round(v.average() * 10) / 10).toString()}"
+                "${candidates[j]}${rows[j].plan.values}=${if (v.isEmpty()) {
+                    "-"
+                } else {
+                    (
+                        kotlin.math.round(
+                            v.average() * 10,
+                        ) / 10
+                        ).toString()
+                }}"
             } + " -> $best (book $bookAnswer)",
         )
         if (means != null) onSearched?.invoke(d, candidates, searchedScale(means, es.state, leafEval), best)
@@ -1202,7 +1249,10 @@ class HybridAi(
         return if (leafCount == 0) end else (leafSum + end) / (leafCount + 1)
     }
 
-    /** The card planned for [d]'s seat (the column's deal, [HybridConfig.deals], or the row's plan), if it may still play it. */
+    /**
+     * The card planned for [d]'s seat (the column's deal, [HybridConfig.deals], or the row's plan), if it may still
+     * play it.
+     */
     private fun plannedCard(planned: Map<String, String>, d: Decision): Choice? {
         if (planned.isEmpty()) return null
         return planned[d.seat]?.let { Choice.Card(it) }?.takeIf { it in d.options }
@@ -1359,6 +1409,9 @@ class HybridAi(
         private const val FOUR_SEATS = 4
 
         private const val REPLY_SALT = 0x2E9_1E5L
+
+        /** The depth an anytime tree answers first ([HybridConfig.budgetMs]). */
+        private const val ANYTIME_DEPTH = 2
 
         private const val NANOS_PER_MS = 1_000_000L
 

@@ -31,6 +31,9 @@ class AllSeeingTest {
         val ai = AiPlayers.forApp(11) as HybridAi
         assertThat(ai.book.profile.omniscient).isTrue()
         assertThat((AiPlayers.forApp(10) as HybridAi).book.profile.omniscient).isFalse()
+        // ADR-089: strength 11's own search knobs; strength 10 has none of them.
+        assertThat(AiPlayers.knobsFor(11)).containsAtLeastEntriesIn(AiPlayers.SEARCH_11)
+        for ((k, v) in AiPlayers.SEARCH_11) assertThat(AiPlayers.knobsFor(10)[k]).isNotEqualTo(v)
     }
 
     @Test

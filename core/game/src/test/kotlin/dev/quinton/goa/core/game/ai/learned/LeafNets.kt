@@ -13,6 +13,8 @@ import dev.quinton.goa.core.game.ai.ThreadRunner
 import dev.quinton.goa.core.game.ai.heuristic.HeuristicAi
 import dev.quinton.goa.core.game.ai.hybrid.HybridAi
 import dev.quinton.goa.core.game.engine.EngineData
+import dev.quinton.goa.core.game.engine.EngineSession
+import dev.quinton.goa.core.model.match.Team
 
 /**
  * Wave 3 Track E (RESULTS.md "Wave 3 — Track E"): the book and the hybrid search as self-play and
@@ -93,7 +95,7 @@ internal object LeafNets {
             'n' -> {
                 val make = evaluator(net ?: "avg(cur1,cur2,cur3,g1,g2,g3)")
                 var cache: Pair<EngineData, PositionEvaluator>? = null
-                val score = { s: dev.quinton.goa.core.game.engine.EngineSession, t: dev.quinton.goa.core.model.match.Team ->
+                val score = { s: EngineSession, t: Team ->
                     val data = s.engineData
                     val e = cache?.takeIf { it.first === data }?.second ?: make(data).also { cache = data to it }
                     e.evaluate(s.state, t)

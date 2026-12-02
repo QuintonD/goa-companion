@@ -1835,3 +1835,54 @@ Throne wins 0.14 / 0.04, minions 7.70 / 7.43, kills 1.10 / 1.14; 3v3 pokes 2.84 
 next wave lost too 0.10 / 0.21, stranded 0.57 / 0.88. Strength 10: next wave lost too 0.09 / 0.22, the rest flat.
 Logs: the session scratchpad `final/` (not kept). Not measured: the three layers one by one in combination, 3v3 at
 strength 10, double-lane maps, strengths 7–8 with team play on.
+
+## Hill climb: strength 11 (2026-12-01/02, ADR-089)
+
+Branch `feature/ai-hillclimb`. Bench: `ai/hybrid/ClimbBench.kt` (a `main` run outside Gradle on the test classpath:
+`<candidate> <opponent> <first line-up> <line-ups> <threads>`; players `s10`/`s11` with `+knob=value`, `h9`, `n10` = the
+book with nets scoring its looks). Each line-up is played twice, the candidate on each side; strength 11 is asked for
+its cards last. Line-ups from `mixedLineups(seed 20 261 201)`, 0–795 used here. Every game is deterministic without
+`ms`, so variants are compared on the same games.
+
+**Diagnosis.** A turn-by-turn log of strength 11's expected and actual end-of-turn win chances, and the NET6 leaf scored
+on 128 recorded strength-11 games (3 114 positions): the leaf is well ranked there (logit slope 1.2, log-loss 0.585
+against 0.688 for a constant), so it is not broken. Outcomes are close to independent of the line-up (wins per line-up
+and side follow the binomial), and 17 of 21 losses were last pushes. More search at a card play changed nothing:
+
+| Strength 11 + (against `s10+deal=2+K=8`, line-ups 500–531) | Won | Card play ms |
+|---|---|---|
+| — | 43/64 | 155 |
+| `joint=5+act=1` (team cards together, ties searched) | 42/64 | 325 |
+| `joint=5+act=1+st=4+std=2` (best four again under a tree) | 44/64 | 792 |
+| `joint=5+act=1+nt=3` (the next turn's best answer) | 45/64 | 2 031 |
+| `lw=3` (the last-wave round played out) / `+lwn=2` | 40/64 / 32/64 | 223 / 330 |
+| the leaf with three more nets (c1–c3) | 36/64 | 156 |
+
+**The book with nets in its looks** (the fast proxy: 200 games in about 2 minutes, `n10` against `n10`). The playout
+book's rest-of-turn look scored by NET6 instead of HEval: 64.5% against the HEval book (nlc=0; 60.0% with the book's
+extras added). The proxy ranks leaf nets as the slow search games did (the old three 47.0%, Track E's g1–3 39.0%, all
+18 nets 49.5% against NET6). Three self-play generations' worth of new nets did not beat NET6 on it (3 018 games of the
+net book; fine-tuned 46.5–49.2%, trained fresh 52.0%).
+
+**What climbed** (wins of 64 unless noted):
+
+| Strength 11 + | vs `s10+deal=2+K=8` | vs `s10` |
+|---|---|---|
+| — (as shipped before) | 80/128 (62.5%) | 117/192 (60.9%) |
+| `nl=6+nlc=0` | 94/128 (73.4%) | |
+| `td=3+tm=0.5` | 91/128 (71.1%) | |
+| **`nl=6+nlc=0+td=3+tm=0.5`** (shipped, `SEARCH_11`) | **103/128 (80.5%)**, line-ups 532–595 | **144/192 (75.0%)**, line-ups 700–795 |
+| the same, `td=4` / `tm=0.75` / `tm=0.25` | 53 / 49 / 54 (line-ups 564–595) | |
+| the same at the app's 2 s budget, one capped core | 26/32 | |
+
+Against `s10`, paired on line-ups 700–795 (192 games): both won 85, both lost 16; the new strength 11 won 59 games the
+old one lost and lost 32 the old one won (sign test p ≈ 0.006).
+Seconds a game (strength 11's own thinking, unbudgeted, seven games at once): 25 before, 59 after; card play 153 →
+209 ms mean.
+
+Strength 10 with the same knobs against strength 10: 103/192 (53.6%, line-ups 600–695): not shipped.
+
+**Efficiency.** The root window (`rw`, on): after the reveal, every candidate but the book's is searched with the book's
+value as its alpha, so a candidate that cannot beat it stops early. Answers identical on six replayed games and in
+`HybridSearchTest`; strength 11's non-card questions 20% faster (e.g. spaces 443 → 342 ms mean). A shared in-search memo
+was measured too (2%) and not kept.

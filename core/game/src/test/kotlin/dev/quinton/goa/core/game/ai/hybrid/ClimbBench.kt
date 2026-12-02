@@ -42,9 +42,14 @@ object ClimbBench {
         val strength: Int get() = name.drop(1).toInt()
 
         fun player(seed: Long): AiPlayer = when (name[0]) {
-            's' -> HybridAi(seed, AiPlayers.knobsFor(strength) + (knobs - "set"), budgetMs = knobs["ms"]?.toLong()).also { ai ->
+            's' -> HybridAi(
+                seed,
+                AiPlayers.knobsFor(strength) + (knobs - "set"),
+                budgetMs = knobs["ms"]?.toLong(),
+            ).also { ai ->
                 knobs["set"]?.let { k -> ai.leafOverride = { data -> NetEvaluator(data, netsOf(k.toInt())) } }
             }
+
             // The book with the learned leaf in its rest-of-turn looks (`n10+nl=1`).
             'n' -> HeuristicAi(
                 strength,
@@ -52,8 +57,11 @@ object ClimbBench {
                 tune = mapOf("temp" to 0.0, "mix" to 0.0) + knobs,
                 profileEdit = { it.copy(lookScore = score(netsOf(knobs["set"]?.toInt() ?: 0))) },
             )
+
             'h' -> HeuristicAi(strength, seed, tune = knobs)
+
             'o' -> AiPlayers.searchDeterministic(strength, seed)
+
             else -> error("player $text")
         }
     }
@@ -123,7 +131,9 @@ object ClimbBench {
             val ti = HybridAi.turnIndex(s.state)
             if (ti != atTurn) {
                 val v = net.chance(s.state, side)
-                if (atTurn >= 0) diag.append(" %d.%d:%.2f>%.2f>%.2f".format(atTurn / 8, atTurn % 8, startV, expected, v))
+                if (atTurn >= 0) {
+                    diag.append(" %d.%d:%.2f>%.2f>%.2f".format(atTurn / 8, atTurn % 8, startV, expected, v))
+                }
                 atTurn = ti
                 startV = v
                 expected = Double.NaN
@@ -162,7 +172,9 @@ object ClimbBench {
         val fb = (players.getValue(side) as? HybridAi)?.fallbacks.orEmpty()
         val line = "GAME $label ${side.name[0]} ${red.joinToString(",")} v ${blue.joinToString(",")} " +
             "${if (won) "W" else "L"} rounds=${s.state.round} ourS=${"%.1f".format(all.sum() / 1000)} " +
-            "theirS=${"%.1f".format(theirs / 1000)} ${s.state.winReason} life=${s.state.lifeCounters} DIAG$diag #${(hash ushr 24).toString(16)}"
+            "theirS=${"%.1f".format(
+                theirs / 1000,
+            )} ${s.state.winReason} life=${s.state.lifeCounters} DIAG$diag #${(hash ushr 24).toString(16)}"
         return Game(won, line, card.toDoubleArray(), all.toDoubleArray(), fb)
     }
 

@@ -599,6 +599,11 @@ passes (including an in-place upgrade from the morning build with real data). Ev
   released as 0.18.0 — 2026-11-28, JVM tournaments only
 - [ ] Open: team play at strength 10, Defense bias of the base item values (G108), 3v3 jobs
 
+## M36 — Hill climb: strength 11 (ADR-089) — built, JVM-tested; not verified on device
+- [x] ClimbBench, diagnosis, net-scored playout looks and the soft depth-3 tree for strength 11: 60.9% → 75.0% against
+  strength 10 (192 paired games); exact root window for every searched strength — 2026-12-02, JVM games only
+- [ ] 3v3 measurement; the browser's think time at strength 11; device check
+
 ## M5 — Polish & release readiness
 - [x] Accessibility pass: ATF checks on 25 screens (no errors), contrast fixes, TalkBack labels, font scale 2.0 screenshots — 2026-10-17 (emulator/JVM)
 - [ ] Tablet sanity check

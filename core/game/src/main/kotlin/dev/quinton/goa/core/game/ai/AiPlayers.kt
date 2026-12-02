@@ -155,7 +155,22 @@ object AiPlayers {
 
     private fun searchKnobs(strength: Int = SEARCH_FROM): Map<String, Double> =
         SEARCH_10 + ("leaf" to SEARCH_10_LEAF.ordinal.toDouble()) +
-            if (strength >= AiStrength.ALL_SEEING) mapOf("omni" to 1.0) else emptyMap()
+            if (strength >= AiStrength.ALL_SEEING) SEARCH_11 else emptyMap()
+
+    /**
+     * Strength 11 over [SEARCH_10] (ADR-087, ADR-089): it reads the true state (`omni`); the playouts' book scores
+     * its rest-of-turn looks with the learned leaf instead of HEval (`nl` nets of NET6, `nlc` 0: no book extras on
+     * top); the tree after the reveal is three choices deep (`td`), and an enemy node is worth half the book's
+     * answer and half the worst for us (`tm`), not the worst alone. Measured in the hill climb (RESULTS.md "Hill
+     * climb"): against strength 10, 60.9% to 75.0% over the same 192 games (paired line-ups).
+     */
+    val SEARCH_11: Map<String, Double> = mapOf(
+        "omni" to 1.0,
+        "nl" to 6.0,
+        "nlc" to 0.0,
+        "td" to 3.0,
+        "tm" to 0.5,
+    )
 
     private fun searchPlayer(
         strength: Int,

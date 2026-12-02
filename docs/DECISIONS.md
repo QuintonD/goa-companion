@@ -3167,3 +3167,38 @@ lost too −45%, heroes stranded −33% (2v2). Details: `core/game/ai/heuristic/
 set by its search and learned leaf, so these layers barely move it. Combo kills (strip-then-finish) did not rise:
 the team layer's gain is fewer pokes, not more combos. Open: team play at strength 10 (re-check game 613), the
 base item values' Defense bias (G108), 3v3 jobs, a defense debuff set up for a teammate, escape-line blocking.
+
+## ADR-089 — Strength 11 plays out with the learned leaf and a soft enemy tree (2026-12-02)
+
+**Context.** The owner (2026-12-01): "Hill climb on the ai performance and efficiency. The goal is the best performing
+ai regardless of rules." Read as: the strongest computer may break the information rules (strength 11, ADR-087) but
+plays only legal moves; strength 10 stays the fair one. A diagnosis first: at a card play strength 11 searches one
+known position (it sees every card and chooses last), so it used about 0.15 s of its 2 s; ten times more search there
+(the team's cards searched together, the best cards searched again under a tree, the next turn looked at, the last-wave
+round played out) measured level. What limits it is the quality of its playouts and how it models the enemy's answers.
+
+**Decision.** Strength 11 = strength 10's search (`SEARCH_10`) + `AiPlayers.SEARCH_11`:
+- `nl=6`, `nlc=0`: the book that plays the playouts scores the end of each rest-of-turn look with the six learned nets
+  (NET6, the leaf) instead of HEval, with nothing of the book's own added (`HeuristicProfile.lookScore`). As a player
+  alone this book beats the HEval book 64.5% (200 games); every seat in strength 11's playouts plays it.
+- `td=3`, `tm=0.5`: the tree after the reveal is three choices deep, and an enemy's node is worth half its book answer
+  and half the worst answer for us (`HybridConfig.treeMix`), not the worst alone. Plain minimax at depth 3 had lost
+  (wave 3); softened, depth 3 is worth it and depth 4 adds nothing (53/64 both).
+- With a think time, a tree deeper than two first answers at depth 2 (iterative deepening), so the app's budget cuts
+  the deep tree, never the answer.
+
+For every searched strength, an exact speed-up: after the reveal the book's own answer is played first and every other
+candidate is searched only as far as it can still beat it (`rw`, alpha-beta from the root). Same answers (checked on
+whole games and in `HybridSearchTest`), about 20% less time on non-card questions. Strength 10's answers do not change.
+
+**Measured** (`ClimbBench`, 2v2 mirrored, paired line-ups; RESULTS.md "Hill climb"): against strength 10, 117/192
+(60.9%) for the old strength 11 and **144/192 (75.0%)** for the new one on the same games (59 games only the new
+one won, 32 only the old one; sign test p ≈ 0.006); against a lighter strength 10
+(`deal=2+K=8`) 80/128 (62.5%) and 103/128 (80.5%). At the app's 2 s budget on one capped core: 26/32. The same two
+changes in strength 10 made 103/192 (53.6%) against strength 10: not shipped there. Cost: about 2.4× the old
+strength 11's think time unbudgeted (it was using little of its budget); card plays 0.2 s mean.
+
+**Consequences.** Strength 11 thinks longer per answer and answers differently; strength 10 and below are unchanged
+(the parity transcripts hold). Kept as knobs, measured level or worse and off: `joint` (the team's cards together),
+`st`/`std` (staged tree), `nt` (next turn), `act` (searched initiative ties), `lw=3` on the last wave. Retrained nets
+(on-policy games of the net-scored book) did not beat NET6. 3v3 is not measured; nothing is verified on the device.
