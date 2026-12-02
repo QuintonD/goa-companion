@@ -601,7 +601,8 @@ passes (including an in-place upgrade from the morning build with real data). Ev
 
 ## M36 — Hill climb: strength 11 (ADR-089) — built, JVM-tested; not verified on device
 - [x] ClimbBench, diagnosis, net-scored playout looks and the soft depth-3 tree for strength 11: 60.9% → 75.0% against
-  strength 10 (192 paired games); exact root window for every searched strength — 2026-12-02, JVM games only
+  strength 10 (192 paired games); exact root window for every searched strength — 2026-12-02, JVM games only;
+  released as 0.19.0 — 2026-12-02
 - [ ] 3v3 measurement; the browser's think time at strength 11; device check
 
 ## M5 — Polish & release readiness
