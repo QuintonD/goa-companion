@@ -3236,7 +3236,7 @@ still guess the enemy's card. Strengths 1–9 are the book alone, whose looks ar
 
 | | 2v2 | 3v3 |
 |---|---|---|
-| new 10 vs old 10 | **112/192 (58.3%)**, both games of a line-up 29, neither 13 (sign test p ≈ 0.02) | not measured |
+| new 10 vs old 10 | **112/192 (58.3%)**, both games of a line-up 29, neither 13 (sign test p ≈ 0.02) | 27/48 (56.3%) |
 | new 9 vs old 9 | 136/200 (68.0%) held out (135/200 on the screen) | 72/100 |
 | new 8 vs old 8 | **152/200 (76.0%)** | |
 | new 7 vs old 7 | 134/200 (67.0%) | |
@@ -3250,4 +3250,4 @@ Cost: strength 10 +2.5% think time (93 against 90 s a game); the book 7 to 23 ms
 apply). The parity transcripts were re-pinned (JVM = Node). The learned nets now run inside the book on the phone and
 in the browser for 7–9. Knobs kept off: `nlv` (the leaf in one-ply looks), `nla` 1, `branch` 2 at 9 (no gain over the
 chosen rows). The 3v3 rows for 7–9 against their old selves were measured with the first 7 and 8 (72/100, 64/100,
-66/100). 3v3 strength 10 is not measured; nothing is verified on the device.
+66/100). 3v3 strength 10: 27/48 (line-ups 1200–1223, one core at night). Nothing is verified on the device.

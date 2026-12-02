@@ -1904,7 +1904,8 @@ the card played, 15% uniform share as in the search; uniform −1.213):
 | `model=2+nl=6+nla=0.5` | −1.129 | −1.062 | −1.047 | −1.074 | −1.116 | 57.2% | 37.0 |
 
 `s10+model=2+tau=8` against `s10`: 57/96 (line-ups 1000–1047) and 55/96 (1048–1095), together **112/192 (58.3%)**;
-mirrored pairs won both 29, lost both 13, split 54. Seconds a game 93.1 against 90.0 (first set). Shipped.
+mirrored pairs won both 29, lost both 13, split 54. Seconds a game 93.1 against 90.0 (first set). Shipped. In 3v3
+(line-ups 1200–1223, one core at night): 27/48 (56.3%, 42.3–69.3).
 
 **The book with the learned leaf** (each against the same strength before the climb, 200 games, line-ups 1000–1099):
 
