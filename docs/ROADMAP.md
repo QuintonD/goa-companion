@@ -613,6 +613,15 @@ passes (including an in-place upgrade from the morning build with real data). Ev
 - [x] 3v3 measurement of strength 10: 27/48 (56.3%) against the old 10 — 2026-12-03
 - [ ] The browser's think time at 7–9; device check
 
+## M38 — Card trivia as a game (ADR-091) — built, JVM-tested; not verified on device
+- [x] The day's session (spaced review, then one hero's new numbers), the daily goal and day streak, Survival (three
+  lives, levels, a clock), points with a combo, "Which card has…?" and "Whose card is this?", Adaptive answers,
+  auto-next on a right answer, every number of the card after an answer, medals per hero, a summary of what moved;
+  Android and web — 2026-12-03, `TriviaGameTest` (domain), `TriviaGameViewModelsTest`, parity transcript, screenshots,
+  Playwright `w1-trivia.spec.ts` (Chromium)
+- Rubric (seven parts, 0–10 each; ADR-091): before 36/70 → round 1 54/70 → round 2 56/70 (the mode switch and summary at large text and on narrow phones); stopped there: the next gains need a device
+- [ ] A round on the S25 Ultra (TalkBack: no auto-next, no Survival clock; haptics); WebKit run of `w1-trivia.spec.ts`
+
 ## M5 — Polish & release readiness
 - [x] Accessibility pass: ATF checks on 25 screens (no errors), contrast fixes, TalkBack labels, font scale 2.0 screenshots — 2026-10-17 (emulator/JVM)
 - [ ] Tablet sanity check

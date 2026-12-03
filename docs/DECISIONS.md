@@ -3251,3 +3251,59 @@ apply). The parity transcripts were re-pinned (JVM = Node). The learned nets now
 in the browser for 7–9. Knobs kept off: `nlv` (the leaf in one-ply looks), `nla` 1, `branch` 2 at 9 (no gain over the
 chosen rows). The 3v3 rows for 7–9 against their old selves were measured with the first 7 and 8 (72/100, 64/100,
 66/100). 3v3 strength 10: 27/48 (line-ups 1200–1223, one core at night). Nothing is verified on the device.
+
+## ADR-091 — Card trivia plays as a game: the day's session, Survival, points and four kinds of question (2026-12-03)
+
+**Context.** Card trivia (ADR-028, ADR-032) taught the numbers but played like a form: a setup to fill in before
+every round, Next after every answer, a streak count as the only tension, nothing that said what to practise today
+or brought a player back tomorrow, and two kinds of question. The owner asked for a hill climb so it feels like a
+game while it still measurably teaches. Each round was scored on a rubric of seven parts, 0–10 each: the next action
+is obvious; feedback is quick; a run builds tension; progress pulls you back; a miss teaches; variety; accessibility
+in both themes. Before: 36/70.
+
+**Decision.**
+- **The day's session** is Practice's Start (and the Today plate on the home, and a tap on a hero's row for that hero
+  alone): `TriviaPlanner` plans 12 numbers, the ones whose rest is over first, then new ones from one hero at a time
+  in deck order (the hero already started, else the first with numbers left), at least 4 new when there are any,
+  alternating so it never opens on a wall of unknowns. A miss comes back a few questions later in place of a later
+  number. The quiz of the player's own making stays, folded into "Custom quiz" with its own Start.
+- **Spaced review** (`TriviaSchedule`): a number rests after its last answer by its box — 0 (missed), 4 hours, 1, 3,
+  7 and 21 days — then it is *due*. Nothing new is stored: the due time follows from the box and `lastSeenAt` the
+  progress already records, so progress saved by earlier versions is scheduled as it stands. Weighted draws favour a
+  due number (weight 5, between missed 6 and new 3).
+- **The daily goal**: 20 right answers a day, shown as a ring on the Today plate and in the summary, with the run of
+  days it was met (a flame). It counts answers of this phone's own player only, like mastery.
+- **Survival**: three lives, no end but the last one. Uniform over every owned hero's cards, nothing asked twice; the
+  cards open with Basic and Tier I, add Tier II at level 2 and the rest from level 3; from level 4 a number is
+  recalled from the whole range. A level is 5 right answers and gives a lost life back (never more than three). A
+  clock per question: 15 seconds at level 1, a second less per level down to 8, 5 more for recall; it stops while the
+  screen is away and doesn't run with a screen reader on. The best run is kept on this phone.
+- **Points** in every round but the Challenge: 100 a right answer times the combo (×2 after three in a row, up to ×5,
+  back to ×1 on a miss), +50 for an answer under 2.5 s, +20 under 5 s. The Challenge keeps its draw and ranks by right
+  answers and answer time (ADR-032), never points, so old and new rounds compare.
+- **Four kinds of question**: the card's number (as before), the initiative duel (as before), *which of this hero's
+  cards has Attack 4?* (four of its cards that print the stat, each with a different value, the nearest values
+  first) and *whose card is this?* (four heroes of the round; never beside a hero with a card of the same name — two
+  heroes print "High Ground"). The two new kinds are asked only about a number met before, at 15% and 10% of
+  questions where possible (duels 15%), and like a duel they don't move mastery: picking from four is recognition.
+  The setup's old "Initiative duels" switch is now "Mixed questions" (stored name `duels`).
+- **Adaptive answers**: four choices while a number is new, every possible number once it is half learned (box 2);
+  the day's session uses it, the custom quiz offers it next to 4 choices and Recall.
+- **Quick feedback**: a right answer moves on by itself after 1.1 s (a hairline fills on Next; a cleared Survival
+  level stays twice as long); a miss always waits for Next. Off with the setup's "Auto-next" switch, and always off
+  while a screen reader is on (Android: touch exploration).
+- **A miss teaches the card**: after any answer every number the card prints shows under the verdict, each with its
+  stat's official icon, the one asked ringed; then the scan, as before. The summary lists each missed question once,
+  "×3" when missed three times.
+- **Medals per hero**: bronze from a quarter of the deck learned, silver from 60%, gold for all of it, on the hero's
+  row; the summary shows the heroes whose learned numbers moved (before → after) and a medal won.
+- **Stored**: this phone's daily count, day streak and best Survival run are one JSON document next to the mastery
+  (`trivia_stats_json` in the phone's trivia DataStore, `trivia/stats` in the web app's IndexedDB): not synced, not in
+  the backup file, like the mastery. A missing or unreadable document reads as "no habit yet". Nothing is migrated or
+  dropped: mastery, the saved setup (new fields default), rounds and the leaderboard are as they were. A quiz route
+  carries a `mode` ("" practice, "today", "survival"), defaulted, so older routes and web addresses still open.
+
+**Consequences.** Practice's Start no longer opens the setup's quiz; the setup's count and "why Start is off" moved
+under Custom quiz. A hero row's tap asks that hero's whole deck, whatever the custom setup leaves out. The engine's
+parity transcripts (JVM = Node) gained a seeded run of the new rounds. Survival's points and the day's goal are
+local; the leaderboard is unchanged. Rubric after the climb: 56/70 (ROADMAP M38).
