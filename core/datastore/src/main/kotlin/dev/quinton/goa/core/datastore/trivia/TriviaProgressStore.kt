@@ -52,6 +52,14 @@ class TriviaProgressStore @Inject constructor(@TriviaStore private val store: Da
         }
     }
 
+    /** JSON of this phone's daily goal, day streak and best Survival run (ADR-091); null before the first answer. */
+    val statsJson: Flow<String?> = store.data.map { it[STATS] }
+
+    /** Rewrites the stats document in one transaction. */
+    suspend fun updateStats(transform: (String?) -> String) {
+        store.edit { prefs -> prefs[STATS] = transform(prefs[STATS]) }
+    }
+
     suspend fun writeConfig(json: String?) {
         store.edit { prefs -> if (json == null) prefs.remove(CONFIG) else prefs[CONFIG] = json }
     }
@@ -60,6 +68,7 @@ class TriviaProgressStore @Inject constructor(@TriviaStore private val store: Da
         val PROGRESS = stringPreferencesKey("trivia_progress_json")
         val CONFIG = stringPreferencesKey("trivia_last_config_json")
         val PLAYING_AS = stringPreferencesKey("trivia_playing_as")
+        val STATS = stringPreferencesKey("trivia_stats_json")
     }
 }
 

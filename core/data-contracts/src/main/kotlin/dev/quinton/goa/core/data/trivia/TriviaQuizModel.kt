@@ -7,23 +7,31 @@ import dev.quinton.goa.core.data.PlayerRepository
 import dev.quinton.goa.core.data.SettingsRepository
 import dev.quinton.goa.core.data.TriviaProgressRepository
 import dev.quinton.goa.core.data.TriviaRoundRepository
-import dev.quinton.goa.core.domain.trivia.ChallengeStanding
+import dev.quinton.goa.core.domain.trivia.AnswerStyle
+import dev.quinton.goa.core.domain.trivia.DailyGoal
 import dev.quinton.goa.core.domain.trivia.DuelPick
 import dev.quinton.goa.core.domain.trivia.FactProgress
+import dev.quinton.goa.core.domain.trivia.HeroMedal
 import dev.quinton.goa.core.domain.trivia.LeaderboardPeriod
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
 import dev.quinton.goa.core.domain.trivia.TriviaChallenge
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaDaily
+import dev.quinton.goa.core.domain.trivia.TriviaDeck
+import dev.quinton.goa.core.domain.trivia.TriviaDraw
 import dev.quinton.goa.core.domain.trivia.TriviaEngine
 import dev.quinton.goa.core.domain.trivia.TriviaFact
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
 import dev.quinton.goa.core.domain.trivia.TriviaLeaderboard
 import dev.quinton.goa.core.domain.trivia.TriviaMastery
+import dev.quinton.goa.core.domain.trivia.TriviaPlanner
 import dev.quinton.goa.core.domain.trivia.TriviaQuestion
 import dev.quinton.goa.core.domain.trivia.TriviaResult
 import dev.quinton.goa.core.domain.trivia.TriviaRounds
+import dev.quinton.goa.core.domain.trivia.TriviaScore
 import dev.quinton.goa.core.domain.trivia.TriviaSession
 import dev.quinton.goa.core.domain.trivia.TriviaStat
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.catalog.CardColor
 import dev.quinton.goa.core.model.catalog.Catalog
 import dev.quinton.goa.core.model.settings.AppSettings
@@ -37,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,105 +58,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** The question on screen, with what the answer reveals. */
-sealed interface QuizQuestionUi {
-    /** "[stat]?" for [card]; [value] is the printed number ([plus] = printed `+`). */
-    data class Number(
-        val card: TriviaCardUi,
-        val stat: TriviaStat,
-        val value: Int,
-        val plus: Boolean,
-        val choices: List<Int>,
-    ) : QuizQuestionUi
-
-    /** "Which has the higher initiative?" */
-    data class Duel(
-        val first: TriviaCardUi,
-        val second: TriviaCardUi,
-        val firstValue: Int,
-        val secondValue: Int,
-        val right: DuelPick,
-    ) : QuizQuestionUi
-}
-
-/** A wrong answer in the round summary: "[title]: [yours] → [right]". */
-data class MissUi(
-    val card: TriviaCardUi,
-    /** "Initiative", or "Higher initiative" for a duel. */
-    val title: String,
-    val yours: String,
-    val right: String,
-    /** The other card of a missed duel. */
-    val other: TriviaCardUi? = null,
-)
-
-sealed interface TriviaQuizUiState {
-    data object Loading : TriviaQuizUiState
-
-    /** Nothing to ask: the setup's cards print none of the chosen numbers. */
-    data object Empty : TriviaQuizUiState
-
-    data class Playing(
-        /** 1-based number of the question on screen. */
-        val number: Int,
-        /** Questions in the round, or null when it runs until stopped. */
-        val length: Int?,
-        val correctCount: Int,
-        val streak: Int,
-        val question: QuizQuestionUi,
-        /** The answer given, or null while the question is open. */
-        val answer: TriviaAnswer?,
-        val correct: Boolean?,
-        /** "Right! …" / "Not quite. Mad Dash is initiative 7.", once answered. */
-        val feedback: String?,
-        /** Next ends the round (shows "See results"). */
-        val lastQuestion: Boolean,
-        val hapticsEnabled: Boolean,
-        /** The fixed Challenge (ADR-032). */
-        val challenge: Boolean = false,
-        /** Who is playing; null = Guest (not on the leaderboard). */
-        val playerName: String? = null,
-    ) : TriviaQuizUiState {
-        val answered: Boolean get() = answer != null
-
-        /** At least one answer given this round: leaving asks first (the round's results would go). */
-        val started: Boolean get() = answered || number > 1
-    }
-
-    data class Summary(
-        val correct: Int,
-        val asked: Int,
-        val bestStreak: Int,
-        /** Numbers that reached "learned" this round. */
-        val learned: Int,
-        val misses: List<MissUi>,
-        /** The round's learning progress was saved (played as this phone's "You", or no "You" set). */
-        val progressSaved: Boolean = true,
-        /** Who played; null = Guest (not recorded). */
-        val playerName: String? = null,
-        /** Set for a Challenge; null for a practice round. */
-        val challenge: ChallengeResultUi? = null,
-        /** The round couldn't be saved to the leaderboard (a storage error). */
-        val saveFailed: Boolean = false,
-    ) : TriviaQuizUiState {
-        val canPractise: Boolean get() = misses.isNotEmpty()
-    }
-}
-
-/** How a Challenge went, for its summary (ADR-032). */
-data class ChallengeResultUi(
-    /** Every question answered: on the board (when played as a player). */
-    val finished: Boolean,
-    /** Summed time from each question appearing to its answer. */
-    val answerMillis: Long,
-    /** This round's id, to tell "New best!" from an older best. */
-    val roundId: String,
-    /** The player's place once the round is stored; null before that, for Guest or unfinished. */
-    val standing: ChallengeStanding? = null,
-) {
-    val newBest: Boolean get() = standing?.best?.id == roundId
-}
 
 /** Monotonic milliseconds for answer times (not the wall clock: it can jump). */
 fun interface QuizTicker {
@@ -185,16 +95,52 @@ class TriviaQuizModel(
     private val newId: () -> String = { Uuid.random().toString() },
     /** Works out the summary's place off the main thread; a test dispatcher in tests. */
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /**
+     * How long a right answer stays before the round moves on by itself, when the setup asks for
+     * that ([TriviaConfig.autoNext]); 0 = never (tests and screenshots, which look at the answer).
+     */
+    private val autoNextMillis: Long = AUTO_NEXT_MILLIS,
+    /** Survival's clock runs; false in tests that don't time anything. */
+    private val timed: Boolean = true,
+    /** The local calendar day of a moment, for the daily goal. */
+    private val dayOf: (Long) -> Int = ::triviaDay,
 ) {
+    private val mode: QuizMode = when {
+        route.challenge -> QuizMode.CHALLENGE
+
+        // "Practise the missed ones" is always a plain round on those numbers.
+        route.factKeys.isNotEmpty() -> QuizMode.PRACTICE
+
+        route.mode == TriviaQuizRequest.MODE_TODAY -> QuizMode.TODAY
+
+        route.mode == TriviaQuizRequest.MODE_SURVIVAL -> QuizMode.SURVIVAL
+
+        else -> QuizMode.PRACTICE
+    }
+
+    /** The setup the route carries; [TriviaSession.config] is what the round really runs on. */
     private val config: TriviaConfig = if (route.challenge) TriviaChallenge.CONFIG else TriviaText.decode(route.config)
 
     private val state = MutableStateFlow<TriviaQuizUiState>(TriviaQuizUiState.Loading)
     val uiState: StateFlow<TriviaQuizUiState> = state.asStateFlow()
 
     private var session: TriviaSession? = null
-    private var cards: Map<String, TriviaCardUi> = emptyMap()
     private var settings = AppSettings()
+    private var catalog = Catalog.EMPTY
+    private var deck = TriviaDeck.EMPTY
+    private var heroFacts: Map<String, List<TriviaFact>> = emptyMap()
+    private var present = QuizPresenter.EMPTY
     private var catalogVersion = 0
+
+    /** This device's habit and records as this round sees them: read once, then moved along with every answer. */
+    private var stats = TriviaStats()
+    private var statsAtStart = TriviaStats()
+
+    /** Move on by itself after a right answer: the setup's switch, off while a screen reader is on. */
+    private var autoNext = true
+    private var assisted = false
+    private var autoJob: Job? = null
+    private var timerJob: Job? = null
 
     /** Who this round is played as, read once when the quiz opens. */
     private var playing = PlayingAsState.GUEST_ONLY
@@ -221,51 +167,109 @@ class TriviaQuizModel(
     }
 
     private suspend fun load() {
-        val catalog = catalogRepository.catalog.catch { emit(Catalog.EMPTY) }.first()
+        catalog = catalogRepository.catalog.catch { emit(Catalog.EMPTY) }.first()
         settings = runCatching { settingsRepository.settings.first() }.getOrDefault(AppSettings())
         val progress = runCatching { progressRepository.progress.first() }.getOrDefault(emptyMap())
         playing = runCatching { currentPlayingAs(playerRepository, groupRepository, progressRepository) }
             .getOrDefault(PlayingAsState.GUEST_ONLY)
+        stats = runCatching { progressRepository.stats.first() }.getOrDefault(TriviaStats())
+        // A round on the player's own setup carries the switch; the fixed rounds follow the last setup saved.
+        autoNext = if (mode == QuizMode.PRACTICE) {
+            config.autoNext
+        } else {
+            runCatching { progressRepository.lastConfig.first() }.getOrNull()?.autoNext ?: true
+        }
         catalogVersion = catalog.dataVersion
-        cards =
+        deck = TriviaDeck.of(catalog)
+        heroFacts = deck.facts.groupBy { it.heroId }
+        val cards =
             catalog.heroes.flatMap { hero -> hero.cards.map { TriviaCardUi.of(hero, it) } }.associateBy { it.cardId }
-        begin(
-            if (route.challenge) {
-                TriviaChallenge.start(catalog, progress, random)
-            } else {
-                TriviaEngine.start(pool(catalog), TriviaFacts.valueRange(catalog), progress, config, random)
-            },
-        )
+        present = QuizPresenter(catalog, cards, heroFacts)
+        begin(newSession(progress))
     }
 
-    private fun pool(catalog: Catalog): List<TriviaFact> {
+    /** A fresh round of this screen's kind on [progress]. */
+    private fun newSession(progress: Map<String, FactProgress>): TriviaSession {
+        val ranges = TriviaFacts.valueRange(catalog)
+        val now = clock.now()
+        return when (mode) {
+            QuizMode.CHALLENGE -> TriviaChallenge.start(catalog, progress, random)
+
+            QuizMode.SURVIVAL -> TriviaEngine.start(
+                TriviaFacts.of(catalog, scopeHeroes(emptyList())),
+                ranges,
+                progress,
+                SURVIVAL_CONFIG,
+                random,
+                TriviaDraw.SURVIVAL,
+                deck,
+                now,
+            )
+
+            QuizMode.TODAY -> {
+                val heroes = scopeHeroes(config.heroIds).map { it to heroFacts[it].orEmpty() }
+                val plan = TriviaPlanner.plan(heroes, progress, now)
+                if (plan.facts.isEmpty()) {
+                    // Everything learned and nothing due: a weighted round over the same heroes keeps it fresh.
+                    val all = heroes.flatMap { it.second }
+                    TriviaEngine.start(all, ranges, progress, TODAY_CONFIG, random, TriviaDraw.WEIGHTED, deck, now)
+                } else {
+                    val planned = TODAY_CONFIG.copy(length = plan.size)
+                    TriviaEngine.start(plan.facts, ranges, progress, planned, random, TriviaDraw.PLANNED, deck, now)
+                }
+            }
+
+            QuizMode.PRACTICE ->
+                TriviaEngine.start(pool(), ranges, progress, config, random, TriviaDraw.WEIGHTED, deck, now)
+        }
+    }
+
+    /** [chosen] heroes that exist, or every hero of the owned products. */
+    private fun scopeHeroes(chosen: List<String>): List<String> {
+        val owned = settings.ownedProducts
+        return chosen.filter { catalog.hero(it) != null }.ifEmpty {
+            catalog.heroes.filter { owned.isEmpty() || it.product in owned }.map { it.id }
+        }
+    }
+
+    private fun pool(): List<TriviaFact> {
         if (route.factKeys.isNotEmpty()) {
             // "Practise the missed ones": exactly those numbers, wherever they are.
             val keys = route.factKeys.toSet()
             return TriviaFacts.of(catalog, catalog.heroes.map { it.id }).filter { it.key in keys }
         }
-        val owned = settings.ownedProducts
-        val heroIds = config.heroIds.filter { catalog.hero(it) != null }.ifEmpty {
-            catalog.heroes.filter { owned.isEmpty() || it.product in owned }.map { it.id }
-        }
-        return TriviaFacts.of(catalog, heroIds, config.stats, config.groups)
+        return TriviaFacts.of(catalog, scopeHeroes(config.heroIds), config.stats, config.groups)
     }
 
     private fun begin(next: TriviaSession) {
         startProgress = next.progress
+        statsAtStart = stats
         roundId = newId()
         startedAt = clock.now()
         answerMillis = 0
         standingJob?.cancel()
+        autoJob?.cancel()
         publish(next)
         startTiming(next)
     }
 
     fun answer(answer: TriviaAnswer) {
         val current = session ?: return
-        val outcome = TriviaEngine.answer(current, answer, clock.now())
+        if (current.finished || current.answered) return
+        val taken = stopTiming()
+        val outcome = TriviaEngine.answer(current, answer, clock.now(), taken)
         if (outcome.session === current) return
-        answerMillis += stopTiming()
+        answerMillis += taken
+        if (outcome.correct && playing.movesProgress) {
+            // The day's goal counts right answers of this phone's own player, as mastery does.
+            val today = dayOf(clock.now())
+            stats = TriviaDaily.add(stats, today, 1)
+            scope.launch {
+                withContext(NonCancellable) {
+                    runCatching { progressRepository.updateStats { TriviaDaily.add(it, today, 1) } }
+                }
+            }
+        }
         // Stored right away: leaving mid-round keeps what was learned. NonCancellable, so clearing the
         // view model straight after an answer (Back, End → Done) can't drop the write. Only for this
         // phone's "You" (or anyone while no "You" is set): passing the phone round keeps the owner's
@@ -274,10 +278,31 @@ class TriviaQuizModel(
             scope.launch { withContext(NonCancellable) { progressRepository.record(outcome.updates) } }
         }
         publish(outcome.session)
+        val wait = autoNextWait(outcome.session, outcome.correct)
+        if (wait != null) {
+            autoJob = scope.launch {
+                delay(wait)
+                next()
+            }
+        }
     }
 
+    /** How long the answer just given stays before the round moves on by itself; null = it waits for Next. */
+    private fun autoNextWait(session: TriviaSession, correct: Boolean): Long? = when {
+        !correct || !autoNext || assisted || autoNextMillis <= 0 -> null
+        levelUp(session) -> autoNextMillis * LEVEL_UP_BEATS
+        else -> autoNextMillis
+    }
+
+    /** The answer just given cleared a Survival level. */
+    private fun levelUp(session: TriviaSession): Boolean = session.lives != null &&
+        session.results.lastOrNull()?.correct == true &&
+        session.correctCount % TriviaEngine.SURVIVAL_LEVEL_UP == 0
+
     fun next() {
+        autoJob?.cancel()
         val current = session ?: return
+        if (current.finished || !current.answered) return
         val next = TriviaEngine.next(current, random)
         publish(next)
         startTiming(next)
@@ -287,14 +312,67 @@ class TriviaQuizModel(
     fun stop() {
         val current = session ?: return
         if (current.finished) return
+        autoJob?.cancel()
         stopTiming()
         publish(TriviaEngine.stop(current))
     }
 
-    /** A new round with the same setup (a Challenge: a new draw). */
+    /** A new round of the same kind (a Challenge: a new draw; the day's session: planned again). */
     fun playAgain() {
         val current = session ?: return
-        begin(TriviaEngine.start(current.pool, current.ranges, current.progress, config, random, current.draw))
+        begin(
+            if (mode == QuizMode.PRACTICE) {
+                TriviaEngine.start(
+                    current.pool,
+                    current.ranges,
+                    current.progress,
+                    config,
+                    random,
+                    current.draw,
+                    deck,
+                    clock.now(),
+                )
+            } else {
+                newSession(current.progress)
+            },
+        )
+    }
+
+    /**
+     * A screen reader is on ([active]): nothing moves on by itself and Survival's clock doesn't
+     * run, so every answer can be heard out.
+     */
+    fun onScreenReader(active: Boolean) {
+        if (assisted == active) return
+        assisted = active
+        if (active) {
+            autoJob?.cancel()
+            timerJob?.cancel()
+        }
+        session?.let { if (!it.finished) state.value = playing(it) }
+    }
+
+    /** Survival's time for the question on screen; null when this round has no clock. */
+    private fun timeLimit(session: TriviaSession): Long? {
+        if (mode != QuizMode.SURVIVAL || !timed || assisted) return null
+        val recall = (session.current as? TriviaQuestion.CardNumber)?.let {
+            it.choices.size > TriviaEngine.CHOICE_COUNT
+        }
+        val base = (SURVIVAL_SECONDS - (session.level - 1)).coerceAtLeast(SURVIVAL_MIN_SECONDS)
+        return (base + if (recall == true) SURVIVAL_RECALL_SECONDS else 0) * MILLIS_PER_SECOND
+    }
+
+    /** Starts (or restarts) the clock for what is left of the open question's time. */
+    private fun runTimer() {
+        timerJob?.cancel()
+        val current = session ?: return
+        val limit = timeLimit(current) ?: return
+        if (shownAt == null) return
+        val left = (limit - questionMillis).coerceAtLeast(0)
+        timerJob = scope.launch {
+            delay(left)
+            answer(TriviaAnswer.TimeUp)
+        }
     }
 
     /**
@@ -308,19 +386,25 @@ class TriviaQuizModel(
         if (!visible) {
             shownAt?.let { questionMillis += ticker.millis() - it }
             shownAt = null
+            timerJob?.cancel()
         } else if (open) {
             shownAt = ticker.millis()
+            runTimer()
         }
+        // The clock on screen stops and starts with it.
+        session?.let { if (open && timeLimit(it) != null) state.value = playing(it) }
     }
 
     /** A new question is on screen: its time starts now (if the screen is in view). */
     private fun startTiming(session: TriviaSession) {
         questionMillis = 0
         shownAt = if (visible && !session.finished && !session.answered) ticker.millis() else null
+        runTimer()
     }
 
     /** The open question was answered (or the round ended): its time, and the clock stops. */
     private fun stopTiming(): Long {
+        timerJob?.cancel()
         val total = questionMillis + (shownAt?.let { ticker.millis() - it } ?: 0)
         questionMillis = 0
         shownAt = null
@@ -336,6 +420,16 @@ class TriviaQuizModel(
     private fun record(finished: TriviaSession) {
         val id = roundId
         if (!recorded.add(id)) return
+        if (mode == QuizMode.SURVIVAL && playing.movesProgress && finished.results.isNotEmpty()) {
+            val score = finished.score
+            val right = finished.correctCount
+            stats = TriviaDaily.survival(stats, score, right)
+            scope.launch {
+                withContext(NonCancellable) {
+                    runCatching { progressRepository.updateStats { TriviaDaily.survival(it, score, right) } }
+                }
+            }
+        }
         val player = playing.player ?: return
         val round = TriviaRounds.of(
             finished,
@@ -401,7 +495,8 @@ class TriviaQuizModel(
     fun practiseRoute(): TriviaQuizRequest? {
         val missed = session?.missedFacts.orEmpty()
         if (missed.isEmpty()) return null
-        return TriviaQuizRequest(TriviaText.encode(config.forPractice(missed.size)), missed.map { it.key })
+        val setup = if (mode == QuizMode.PRACTICE) config else TriviaConfig(autoNext = autoNext)
+        return TriviaQuizRequest(TriviaText.encode(setup.forPractice(missed.size)), missed.map { it.key })
     }
 
     /** True when [other] would replay this very round (same setup and facts). */
@@ -414,6 +509,7 @@ class TriviaQuizModel(
             next.finished -> summary(next)
             else -> playing(next)
         }
+        // After the summary is on screen: what the save and the board say updates it in place.
         if (next.pool.isNotEmpty() && next.finished) record(next)
     }
 
@@ -425,14 +521,32 @@ class TriviaQuizModel(
             length = session.length,
             correctCount = session.correctCount,
             streak = session.streak,
-            question = questionUi(question),
+            question = present.questionUi(question),
             answer = session.answer,
             correct = result?.correct,
-            feedback = result?.let { feedback(it) },
-            lastQuestion = session.length?.let { session.results.size >= it } ?: false,
+            feedback = result?.let { present.feedback(it) },
+            lastQuestion = session.answered && TriviaEngine.isLast(session),
             hapticsEnabled = settings.hapticsEnabled,
             challenge = route.challenge,
             playerName = playing.player?.name,
+            mode = mode,
+            score = session.score,
+            points = if (result != null) session.lastPoints else 0,
+            // Answered: the multiplier that answer got; open: the one the next right answer gets.
+            combo = if (result?.correct == true) TriviaScore.combo(session.streak) else session.combo,
+            lives = session.lives,
+            level = session.level.takeIf { session.lives != null },
+            levelUp = session.answered && levelUp(session),
+            timer = if (session.answered) {
+                null
+            } else {
+                timeLimit(session)?.let { limit ->
+                    val spent = questionMillis + (shownAt?.let { ticker.millis() - it } ?: 0)
+                    QuizTimerUi(limit, (limit - spent).coerceIn(0, limit), running = shownAt != null)
+                }
+            },
+            autoNextMillis = result?.let { autoNextWait(session, it.correct) },
+            reveal = if (session.answered) present.reveal(question) else emptyList(),
         )
     }
 
@@ -452,9 +566,24 @@ class TriviaQuizModel(
             asked = session.results.size,
             bestStreak = session.bestStreak,
             learned = learned,
-            misses = session.results.filterNot { it.correct }.map(::miss),
+            misses = misses(session),
             progressSaved = playing.movesProgress,
             playerName = playing.player?.name,
+            mode = mode,
+            score = session.score,
+            gains = if (playing.movesProgress) gains(session) else emptyList(),
+            daily = daily(session),
+            goalMet = playing.movesProgress && stats.goalDay != statsAtStart.goalDay,
+            survival = if (mode == QuizMode.SURVIVAL && session.results.isNotEmpty()) {
+                val best = maxOf(stats.bestSurvivalScore, session.score)
+                SurvivalResultUi(
+                    level = session.level,
+                    best = best,
+                    newBest = playing.movesProgress && session.score > statsAtStart.bestSurvivalScore,
+                )
+            } else {
+                null
+            },
             challenge = if (route.challenge) {
                 ChallengeResultUi(
                     finished = TriviaChallenge.isFinished(session),
@@ -467,90 +596,58 @@ class TriviaQuizModel(
         )
     }
 
-    private fun card(fact: TriviaFact): TriviaCardUi = cards[fact.cardId] ?: TriviaCardUi(
-        heroId = fact.heroId,
-        heroName = "Unknown hero",
-        portrait = null,
-        cardId = fact.cardId,
-        name = fact.cardId,
-        color = CardColor.OTHER,
-        label = "",
-        primary = null,
-        image = null,
-        heroVerified = false,
-    )
+    /** The day's goal with this round in it; null when the round didn't count (another player's, or nothing right). */
+    private fun daily(session: TriviaSession): DailyGoal? =
+        if (playing.movesProgress && session.correctCount > 0) TriviaDaily.view(stats, dayOf(clock.now())) else null
 
-    private fun questionUi(question: TriviaQuestion): QuizQuestionUi = when (question) {
-        is TriviaQuestion.CardNumber -> QuizQuestionUi.Number(
-            card = card(question.fact),
-            stat = question.fact.stat,
-            value = question.fact.value,
-            plus = question.fact.plus,
-            choices = question.choices,
-        )
+    /** Each question missed once, with how often ([MissUi.times]), in the order first missed. */
+    private fun misses(session: TriviaSession): List<MissUi> =
+        session.results.filterNot { it.correct }.groupBy { it.question }.values
+            .map { same -> present.miss(same.last()).copy(times = same.size) }
 
-        is TriviaQuestion.HigherInitiative -> QuizQuestionUi.Duel(
-            first = card(question.first),
-            second = card(question.second),
-            firstValue = question.first.value,
-            secondValue = question.second.value,
-            right = TriviaEngine.duelAnswer(question),
-        )
-    }
-
-    private fun feedback(result: TriviaResult): String {
-        val fact = when (val q = result.question) {
-            is TriviaQuestion.CardNumber -> statement(q.fact)
-            is TriviaQuestion.HigherInitiative -> duelStatement(q)
-        }
-        return if (result.correct) "Right! $fact" else "Not quite. $fact"
-    }
-
-    /** "Mad Dash is initiative 7." / "Mad Dash has Attack 4+." */
-    private fun statement(fact: TriviaFact): String {
-        val name = card(fact).name
-        val value = TriviaText.value(fact.value, fact.plus)
-        return if (fact.stat == TriviaStat.INITIATIVE) {
-            "$name is initiative $value."
-        } else {
-            "$name has ${TriviaText.stat(fact.stat)} $value."
-        }
-    }
-
-    private fun duelStatement(q: TriviaQuestion.HigherInitiative): String {
-        val a = card(q.first).name
-        val b = card(q.second).name
-        return when (TriviaEngine.duelAnswer(q)) {
-            DuelPick.FIRST -> "$a (${q.first.value}) is higher than $b (${q.second.value})."
-            DuelPick.SECOND -> "$b (${q.second.value}) is higher than $a (${q.first.value})."
-            DuelPick.TIE -> "Both are initiative ${q.first.value}."
-        }
-    }
-
-    private fun miss(result: TriviaResult): MissUi = when (val q = result.question) {
-        is TriviaQuestion.CardNumber -> MissUi(
-            card = card(q.fact),
-            title = TriviaText.stat(q.fact.stat),
-            yours = (result.answer as? TriviaAnswer.Number)?.value?.let { TriviaText.value(it, q.fact.plus) } ?: "–",
-            right = TriviaText.value(q.fact.value, q.fact.plus),
-        )
-
-        is TriviaQuestion.HigherInitiative -> {
-            val first = card(q.first)
-            val second = card(q.second)
-            fun pick(p: DuelPick?) = when (p) {
-                DuelPick.FIRST -> first.name
-                DuelPick.SECOND -> second.name
-                DuelPick.TIE -> "Same initiative"
-                null -> "–"
-            }
-            MissUi(
-                card = first,
-                other = second,
-                title = "Higher initiative",
-                yours = pick((result.answer as? TriviaAnswer.Duel)?.pick),
-                right = "${pick(TriviaEngine.duelAnswer(q))} (${q.first.value} vs ${q.second.value})",
+    /** The heroes whose learned numbers moved most this round, medals first. */
+    private fun gains(session: TriviaSession): List<HeroGainUi> {
+        val touched = session.results.flatMap { r -> r.question.facts.map { it.heroId } }.distinct()
+        return touched.mapNotNull { heroId ->
+            val hero = catalog.hero(heroId) ?: return@mapNotNull null
+            val facts = heroFacts[heroId].orEmpty()
+            val before = TriviaMastery.summary(facts, startProgress)
+            val after = TriviaMastery.summary(facts, session.progress)
+            if (after.mastered == before.mastered) return@mapNotNull null
+            val medal = HeroMedal.of(after)
+            HeroGainUi(
+                heroId = heroId,
+                name = hero.name,
+                portrait = hero.portrait,
+                before = before.mastered,
+                after = after.mastered,
+                total = after.total,
+                medal = medal,
+                medalWon = medal > HeroMedal.of(before),
             )
-        }
+        }.sortedWith(compareByDescending<HeroGainUi> { it.medalWon }.thenByDescending { it.after - it.before })
+            .take(MAX_GAINS)
+    }
+
+    companion object {
+        /** A right answer stays this long before the round moves on by itself. */
+        const val AUTO_NEXT_MILLIS = 1_100L
+
+        /** A cleared level stays this many times longer. */
+        private const val LEVEL_UP_BEATS = 2
+
+        /** Survival's clock: this long at level 1, a second less per level down to the least; recall gets more. */
+        private const val SURVIVAL_SECONDS = 15L
+        private const val SURVIVAL_MIN_SECONDS = 8L
+        private const val SURVIVAL_RECALL_SECONDS = 5L
+        private const val MILLIS_PER_SECOND = 1_000L
+
+        private const val MAX_GAINS = 3
+
+        /** Survival: every number on every card of the owned heroes, four choices, the other kinds mixed in. */
+        private val SURVIVAL_CONFIG = TriviaConfig(length = TriviaConfig.ENDLESS, answerStyle = AnswerStyle.CHOICES)
+
+        /** The day's session: recognise a new number, recall one half learned; its length is the plan's. */
+        private val TODAY_CONFIG = TriviaConfig(length = TriviaPlanner.SIZE, answerStyle = AnswerStyle.ADAPTIVE)
     }
 }

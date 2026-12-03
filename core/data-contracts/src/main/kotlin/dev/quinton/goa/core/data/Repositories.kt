@@ -10,6 +10,7 @@ import dev.quinton.goa.core.domain.sync.protocol.SyncDataPort
 import dev.quinton.goa.core.domain.sync.protocol.SyncDevice
 import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.board.BoardMap
 import dev.quinton.goa.core.model.board.SavedBoard
 import dev.quinton.goa.core.model.catalog.Catalog
@@ -131,6 +132,12 @@ interface TriviaProgressRepository {
     val playingAs: Flow<String?>
 
     suspend fun setPlayingAs(playerIdOrGuest: String)
+
+    /** This device's daily goal, day streak and best Survival run (ADR-091); empty before the first answer. */
+    val stats: Flow<TriviaStats>
+
+    /** Rewrites [stats] in one step, so two quick answers never lose one another's count. */
+    suspend fun updateStats(transform: (TriviaStats) -> TriviaStats)
 
     companion object {
         /** [playingAs] for a round played by nobody in particular: not on the leaderboard. */

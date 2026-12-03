@@ -8,17 +8,25 @@ import dev.quinton.goa.core.data.SettingsRepository
 import dev.quinton.goa.core.data.TriviaProgressRepository
 import dev.quinton.goa.core.domain.trivia.AnswerStyle
 import dev.quinton.goa.core.domain.trivia.CardGroup
+import dev.quinton.goa.core.domain.trivia.DailyGoal
+import dev.quinton.goa.core.domain.trivia.FactProgress
+import dev.quinton.goa.core.domain.trivia.HeroMedal
 import dev.quinton.goa.core.domain.trivia.MasterySummary
 import dev.quinton.goa.core.domain.trivia.TriviaChallenge
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaDaily
 import dev.quinton.goa.core.domain.trivia.TriviaFact
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
 import dev.quinton.goa.core.domain.trivia.TriviaMastery
+import dev.quinton.goa.core.domain.trivia.TriviaPlanner
+import dev.quinton.goa.core.domain.trivia.TriviaSchedule
 import dev.quinton.goa.core.domain.trivia.TriviaStat
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.catalog.Catalog
 import dev.quinton.goa.core.model.catalog.Hero
 import dev.quinton.goa.core.model.player.Player
 import dev.quinton.goa.core.model.player.PlayerPalette
+import dev.quinton.goa.core.model.settings.AppSettings
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +53,19 @@ data class TriviaQuizRequest(
     val config: String,
     val factKeys: List<String> = emptyList(),
     val challenge: Boolean = false,
-)
+    /**
+     * [MODE_PRACTICE] (a round on [config]), [MODE_TODAY] (the day's session: [config]'s heroes, or
+     * the owned ones, planned by `TriviaPlanner`) or [MODE_SURVIVAL] (ADR-091). An unknown value
+     * plays as practice.
+     */
+    val mode: String = MODE_PRACTICE,
+) {
+    companion object {
+        const val MODE_PRACTICE = ""
+        const val MODE_TODAY = "today"
+        const val MODE_SURVIVAL = "survival"
+    }
+}
 
 /** A hero offered in the quiz's hero picker; [verified] false = the picker marks it. */
 data class HeroOption(
@@ -66,7 +86,25 @@ data class HeroProgressUi(
     val quizNumbers: Int,
     /** False when the hero's data isn't verified yet: the row marks it. */
     val verified: Boolean = true,
+    /** How far the deck is learned, as a medal (ADR-091). */
+    val medal: HeroMedal = HeroMedal.NONE,
+    /** Numbers of this hero whose rest is over. */
+    val due: Int = 0,
 )
+
+/** The day's session and goal on the home (ADR-091). */
+data class TodayUi(
+    /** Reviews and new numbers the next session would ask. */
+    val due: Int,
+    val fresh: Int,
+    /** The hero the new numbers come from; null when there are none. */
+    val focus: HeroOption?,
+    val goal: DailyGoal,
+    /** Every number of the owned heroes whose rest is over, the session's included. */
+    val dueTotal: Int = due,
+) {
+    val size: Int get() = due + fresh
+}
 
 sealed interface TriviaHomeUiState {
     data object Loading : TriviaHomeUiState
@@ -91,6 +129,10 @@ sealed interface TriviaHomeUiState {
         val stored: MasterySummary,
         /** Who the next round is played as (ADR-032). */
         val playingAs: PlayingAsState = PlayingAsState.GUEST_ONLY,
+        /** The day's session and goal. */
+        val today: TodayUi = TodayUi(0, 0, null, DailyGoal(0, TriviaDaily.GOAL, 0)),
+        /** The best Survival score on this device; 0 before the first run. */
+        val survivalBest: Int = 0,
     ) : TriviaHomeUiState {
         val canStart: Boolean get() = selection.total > 0
         val initiativeSelected: Boolean get() = TriviaStat.INITIATIVE in setup.stats
@@ -109,6 +151,8 @@ sealed interface TriviaHomeAction {
     data class SetLength(val length: Int) : TriviaHomeAction
 
     data class SetDuels(val enabled: Boolean) : TriviaHomeAction
+
+    data class SetAutoNext(val enabled: Boolean) : TriviaHomeAction
 
     /** Picks or unpicks one hero; unpicking the last one goes back to all heroes. */
     data class ToggleHero(val heroId: String) : TriviaHomeAction
@@ -163,6 +207,8 @@ class TriviaHomeModel(
     computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: EditClock = EditClock.System,
     private val newId: () -> String = { Uuid.random().toString() },
+    /** The local calendar day of a moment, for the daily goal. */
+    private val dayOf: (Long) -> Int = ::triviaDay,
 ) {
     /** The setup being edited; null until the last one has been read. */
     private val setup = MutableStateFlow<TriviaConfig?>(null)
@@ -182,16 +228,27 @@ class TriviaHomeModel(
     private val playing = playingAs(playerRepository, groupRepository, progressRepository)
         .catch { emit(PlayingAsState.GUEST_ONLY) }
 
-    val uiState: StateFlow<TriviaHomeUiState> = combine(
-        facts,
-        settingsRepository.settings,
-        progressRepository.progress,
-        setup,
-        playing,
-    ) { facts, settings, progress, config, playingAs ->
+    /** What the first four streams say, so [uiState] can take the stats as a fifth. */
+    private data class Inputs(
+        val facts: CatalogFacts,
+        val settings: AppSettings,
+        val progress: Map<String, FactProgress>,
+        val config: TriviaConfig?,
+    )
+
+    private val inputs = combine(facts, settingsRepository.settings, progressRepository.progress, setup, ::Inputs)
+
+    private val stats = progressRepository.stats.catch { emit(TriviaStats()) }
+
+    val uiState: StateFlow<TriviaHomeUiState> = combine(inputs, playing, stats) { input, playingAs, stats ->
+        val facts = input.facts
+        val settings = input.settings
+        val progress = input.progress
+        val config = input.config
         if (config == null) return@combine TriviaHomeUiState.Loading
         val catalog = facts.catalog
         if (catalog.heroes.isEmpty()) return@combine TriviaHomeUiState.Unavailable
+        val now = clock.now()
         val owned = ownedHeroes(catalog, settings.ownedProducts)
         val chosen = config.heroIds.mapNotNull(catalog::hero)
         val heroScope = chosen.ifEmpty { owned }
@@ -208,24 +265,62 @@ class TriviaHomeModel(
                 progress,
             ),
             heroes = owned.sortedBy { it.name }.map { hero ->
+                val summary = TriviaMastery.summary(facts.all(hero), progress)
                 HeroProgressUi(
                     heroId = hero.id,
                     name = hero.name,
                     portrait = hero.portrait,
-                    progress = TriviaMastery.summary(facts.all(hero), progress),
+                    progress = summary,
                     quizNumbers = facts.of(hero, config.stats, config.groups).size,
                     verified = hero.verified,
+                    medal = HeroMedal.of(summary),
+                    due = TriviaSchedule.due(facts.all(hero), progress, now).size,
                 )
             },
             stored = TriviaMastery.summary(catalog.heroes.flatMap(facts::all), progress),
             playingAs = playingAs,
+            today = today(facts, owned, progress, stats, now),
+            survivalBest = stats.bestSurvivalScore,
         )
     }
         .flowOn(computeDispatcher)
         .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TriviaHomeUiState.Loading)
 
+    private fun today(
+        facts: CatalogFacts,
+        owned: List<Hero>,
+        progress: Map<String, FactProgress>,
+        stats: TriviaStats,
+        now: Long,
+    ): TodayUi {
+        val decks = owned.map { it.id to facts.all(it) }
+        val plan = TriviaPlanner.plan(decks, progress, now)
+        return TodayUi(
+            due = plan.due,
+            fresh = plan.fresh,
+            focus = owned.firstOrNull { it.id == plan.focusHeroId }
+                ?.let { HeroOption(it.id, it.name, it.title, it.portrait, it.verified) },
+            goal = TriviaDaily.view(stats, dayOf(now)),
+            dueTotal = TriviaSchedule.due(decks.flatMap { it.second }, progress, now).size,
+        )
+    }
+
     fun onAction(action: TriviaHomeAction) {
         setup.update { current -> current?.let { reduce(it, action) } }
+        // The switch also steers the day's session, Survival and the Challenge: kept as soon as it is flipped.
+        if (action is TriviaHomeAction.SetAutoNext) setup.value?.let(::save)
+    }
+
+    /** The day's session (ADR-091): due numbers first, then new ones from the hero in focus. */
+    fun startToday(): TriviaQuizRequest? {
+        if (uiState.value !is TriviaHomeUiState.Ready) return null
+        return TriviaQuizRequest(TriviaText.encode(TriviaConfig()), mode = TriviaQuizRequest.MODE_TODAY)
+    }
+
+    /** Survival (ADR-091): three lives over every owned hero's cards. */
+    fun startSurvival(): TriviaQuizRequest? {
+        if (uiState.value !is TriviaHomeUiState.Ready) return null
+        return TriviaQuizRequest(TriviaText.encode(TriviaConfig()), mode = TriviaQuizRequest.MODE_SURVIVAL)
     }
 
     /** Saves the setup and returns the quiz to open, or null when it would ask nothing. */
@@ -236,13 +331,15 @@ class TriviaHomeModel(
         return TriviaQuizRequest(TriviaText.encode(ready.setup))
     }
 
-    /** A quiz on [heroId] alone with the current Numbers, Cards and answer settings. */
+    /** A session on [heroId] alone, planned like the day's: its due numbers, then its next new ones. */
     fun startHero(heroId: String): TriviaQuizRequest? {
         val ready = uiState.value as? TriviaHomeUiState.Ready ?: return null
         val row = ready.heroes.firstOrNull { it.heroId == heroId } ?: return null
-        if (row.quizNumbers == 0) return null
-        save(ready.setup)
-        return TriviaQuizRequest(TriviaText.encode(ready.setup.copy(heroIds = listOf(heroId))))
+        if (row.progress.total == 0) return null
+        return TriviaQuizRequest(
+            TriviaText.encode(TriviaConfig(heroIds = listOf(heroId))),
+            mode = TriviaQuizRequest.MODE_TODAY,
+        )
     }
 
     /** Forgets every learned and learning number. */
@@ -320,6 +417,8 @@ class TriviaHomeModel(
             is TriviaHomeAction.SetLength -> config.copy(length = action.length)
 
             is TriviaHomeAction.SetDuels -> config.copy(duels = action.enabled)
+
+            is TriviaHomeAction.SetAutoNext -> config.copy(autoNext = action.enabled)
 
             is TriviaHomeAction.ToggleHero -> config.copy(
                 heroIds = if (action.heroId in config.heroIds) {

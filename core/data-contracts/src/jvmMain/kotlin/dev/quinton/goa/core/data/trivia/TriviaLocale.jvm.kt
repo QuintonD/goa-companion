@@ -18,4 +18,7 @@ internal actual object TriviaLocale {
 
     actual fun spokenDate(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
+
+    actual fun epochDay(at: Long): Int =
+        Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay().toInt()
 }

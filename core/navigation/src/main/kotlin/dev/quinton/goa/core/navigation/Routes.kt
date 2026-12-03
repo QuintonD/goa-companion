@@ -172,12 +172,14 @@ object NavSheet {
 /**
  * A quiz round. [config] is a `TriviaConfig` as JSON (core:domain); [factKeys], when not empty,
  * limits the round to those facts ("Practice the ones I missed"). [challenge]: the fixed Challenge
- * quiz (ADR-032); [config] is then ignored.
+ * quiz (ADR-032); [config] is then ignored. [mode]: "" a round on [config], "today" the day's session,
+ * "survival" a Survival run (ADR-091; `TriviaQuizRequest`'s values).
  */
 @Serializable data class TriviaQuizRoute(
     val config: String,
     val factKeys: List<String> = emptyList(),
     val challenge: Boolean = false,
+    val mode: String = "",
 ) : NavKey
 
 /** The trivia leaderboard (ADR-032): Challenge and Practice boards from the synced rounds. */

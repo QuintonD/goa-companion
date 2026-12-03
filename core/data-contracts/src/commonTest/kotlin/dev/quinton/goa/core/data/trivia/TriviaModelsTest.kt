@@ -4,6 +4,7 @@ import dev.quinton.goa.core.data.EditClock
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.player.Player
 import dev.quinton.goa.core.model.player.PlayerPalette
 import dev.quinton.goa.core.testing.FakeCatalogRepository
@@ -173,6 +174,28 @@ class TriviaModelsTest {
         assertEquals("right", row.mainCaption)
         scope.coroutineContext.cancelChildren()
         quizScope.coroutineContext.cancelChildren()
+    }
+
+    /** The habit document (ADR-091): written in full, read back as it was; missing or broken reads as no habit yet. */
+    @Test
+    fun statsSurviveTheirStoredFormAndBadDataReadsAsNone() {
+        val stats = TriviaStats(
+            day = 20_000,
+            right = 7,
+            streak = 3,
+            goalDay = 19_999,
+            bestSurvivalScore = 4_250,
+            bestSurvivalRight = 21,
+        )
+        assertEquals(stats, TriviaJson.decodeStats(TriviaJson.encodeStats(stats)))
+        assertEquals(TriviaStats(), TriviaJson.decodeStats(null))
+        assertEquals(TriviaStats(), TriviaJson.decodeStats("not json"))
+        assertEquals(TriviaStats(), TriviaJson.decodeStats("""{"day":"monday"}"""))
+        // A field from a later version is ignored; a negative count reads as none.
+        assertEquals(
+            TriviaStats(day = 5, right = 0, streak = 0),
+            TriviaJson.decodeStats("""{"day":5,"right":-3,"streak":-1,"later":true}"""),
+        )
     }
 
     private companion object {

@@ -292,6 +292,9 @@ data class TriviaCardUi(
     }
 }
 
+/** The local calendar day [at] (epoch ms) falls on, as days since 1970-01-01: "today" for the daily goal (ADR-091). */
+fun triviaDay(at: Long): Int = TriviaLocale.epochDay(at)
+
 /**
  * How numbers and dates read in the device's locale: the phone's `NumberFormat` / `java.time`, the
  * browser's `Intl`. Display only; nothing ranks or stores these strings.
@@ -305,4 +308,7 @@ internal expect object TriviaLocale {
 
     /** "3 October 2026". */
     fun spokenDate(at: Long): String
+
+    /** The local calendar day [at] falls on, as days since 1970-01-01: what "today" is for the daily goal. */
+    fun epochDay(at: Long): Int
 }

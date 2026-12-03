@@ -23,4 +23,13 @@ internal actual object TriviaLocale {
         options.year = "numeric"
         return Date(at.toDouble()).asDynamic().toLocaleDateString(undefined, options) as String
     }
+
+    actual fun epochDay(at: Long): Int {
+        // getTimezoneOffset is minutes behind UTC (negative east of it), for that moment's own offset.
+        val offsetMinutes = Date(at.toDouble()).getTimezoneOffset()
+        return kotlin.math.floor((at.toDouble() - offsetMinutes * MILLIS_PER_MINUTE) / MILLIS_PER_DAY).toInt()
+    }
+
+    private const val MILLIS_PER_MINUTE = 60_000.0
+    private const val MILLIS_PER_DAY = 86_400_000.0
 }

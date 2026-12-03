@@ -32,6 +32,7 @@ import dev.quinton.goa.core.domain.sync.PlayerMerges
 import dev.quinton.goa.core.domain.sync.protocol.SyncDevice
 import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.board.BoardMap
 import dev.quinton.goa.core.model.board.SavedBoard
 import dev.quinton.goa.core.model.catalog.Catalog
@@ -226,6 +227,7 @@ class FakeTriviaProgressRepository(
     initial: Map<String, FactProgress> = emptyMap(),
     config: TriviaConfig? = null,
     playingAs: String? = null,
+    stats: TriviaStats = TriviaStats(),
 ) : TriviaProgressRepository {
     val state = MutableStateFlow(initial)
     val configState = MutableStateFlow(config)
@@ -249,6 +251,11 @@ class FakeTriviaProgressRepository(
     override suspend fun setPlayingAs(playerIdOrGuest: String) {
         playingAsState.value = playerIdOrGuest
     }
+
+    val statsState = MutableStateFlow(stats)
+    override val stats: Flow<TriviaStats> = statsState
+
+    override suspend fun updateStats(transform: (TriviaStats) -> TriviaStats) = statsState.update(transform)
 }
 
 class FakeTriviaRoundRepository(initial: List<TriviaRound> = emptyList()) : TriviaRoundRepository {

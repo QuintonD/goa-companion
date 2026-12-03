@@ -5,6 +5,7 @@ import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
 import dev.quinton.goa.core.domain.trivia.TriviaMastery
 import dev.quinton.goa.core.domain.trivia.TriviaStat
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -80,6 +81,27 @@ object TriviaJson {
     private fun MutableMap<String, JsonElement>.keepKnown(key: String, isKnown: (String) -> Boolean) {
         val entries = (get(key) as? JsonArray)?.filter { it is JsonPrimitive && it.isString && isKnown(it.content) }
         if (entries.isNullOrEmpty()) remove(key) else put(key, JsonArray(entries))
+    }
+
+    /** Written in full, like the setup. */
+    fun encodeStats(stats: TriviaStats): String = configJson.encodeToString(TriviaStats.serializer(), stats)
+
+    /** An unreadable document is "no habit yet"; a negative count reads as none. */
+    fun decodeStats(stored: String?): TriviaStats {
+        val document = stored?.let(::parseObject) ?: return TriviaStats()
+        val stats = try {
+            json.decodeFromJsonElement(TriviaStats.serializer(), document)
+        } catch (_: SerializationException) {
+            return TriviaStats()
+        } catch (_: IllegalArgumentException) {
+            return TriviaStats()
+        }
+        return stats.copy(
+            right = stats.right.coerceAtLeast(0),
+            streak = stats.streak.coerceAtLeast(0),
+            bestSurvivalScore = stats.bestSurvivalScore.coerceAtLeast(0),
+            bestSurvivalRight = stats.bestSurvivalRight.coerceAtLeast(0),
+        )
     }
 
     private fun parseObject(stored: String): JsonObject? = try {

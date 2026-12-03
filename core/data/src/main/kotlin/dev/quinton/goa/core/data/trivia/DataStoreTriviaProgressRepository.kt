@@ -6,6 +6,7 @@ import dev.quinton.goa.core.datastore.trivia.TriviaProgressStore
 import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,6 +54,11 @@ internal class DataStoreTriviaProgressRepository internal constructor(
     override val playingAs: Flow<String?> = store.playingAs.distinctUntilChanged()
 
     override suspend fun setPlayingAs(playerIdOrGuest: String) = store.writePlayingAs(playerIdOrGuest)
+
+    override val stats: Flow<TriviaStats> = store.statsJson.distinctUntilChanged().map(TriviaJson::decodeStats)
+
+    override suspend fun updateStats(transform: (TriviaStats) -> TriviaStats) =
+        store.updateStats { stored -> TriviaJson.encodeStats(transform(TriviaJson.decodeStats(stored))) }
 
     override suspend fun reset(heroIds: Set<String>?) {
         if (heroIds == null) {
