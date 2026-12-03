@@ -19,13 +19,20 @@ import dev.quinton.goa.core.domain.sync.SyncMerge
 import dev.quinton.goa.core.domain.sync.SyncValidation
 import dev.quinton.goa.core.domain.timer.TimerEngine
 import dev.quinton.goa.core.domain.timer.TimerJson
+import dev.quinton.goa.core.domain.trivia.AnswerStyle
 import dev.quinton.goa.core.domain.trivia.DuelPick
+import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaDaily
+import dev.quinton.goa.core.domain.trivia.TriviaDeck
+import dev.quinton.goa.core.domain.trivia.TriviaDraw
 import dev.quinton.goa.core.domain.trivia.TriviaEngine
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
+import dev.quinton.goa.core.domain.trivia.TriviaPlanner
 import dev.quinton.goa.core.domain.trivia.TriviaQuestion
 import dev.quinton.goa.core.domain.trivia.TriviaSession
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.catalog.Catalog
 import dev.quinton.goa.core.model.catalog.CatalogFiles
 import dev.quinton.goa.core.model.draft.DraftAction
@@ -191,6 +198,9 @@ class DomainParityTest {
                             DuelPick.TIE
                         },
                     )
+
+                    // No deck around the pool: numbers and duels only, as before ADR-091.
+                    else -> error("asked $q")
                 }
                 val outcome = TriviaEngine.answer(session, answer, now)
                 appendLine("  correct=${outcome.correct} updates=${outcome.updates.lines()}")
@@ -200,6 +210,92 @@ class DomainParityTest {
             }
         }
         assertTranscript("78862da7304ed78025cab37362f4a371ba9a6df93e56f6929990fce0d8642eb9", transcript, "trivia")
+    }
+
+    /**
+     * The rounds of ADR-091 on both targets: the day's plan, a planned session and a Survival run
+     * with every kind of question, their points, lives and levels, and the daily goal.
+     */
+    @Test
+    fun triviaGamesWithAFixedSeed() {
+        val ranges = TriviaFacts.valueRange(catalog)
+        val deck = TriviaDeck.of(catalog)
+        val heroes = catalog.heroes.take(6).map { hero -> hero.id to deck.facts.filter { it.heroId == hero.id } }
+        val day = 86_400_000L
+        val seeded = Random(7)
+        val progress = heroes.flatMap { it.second }.filter { seeded.nextInt(3) == 0 }.associate {
+            it.key to
+                FactProgress(
+                    it.value,
+                    it.plus,
+                    box = seeded.nextInt(0, 6),
+                    seen = 2,
+                    lastSeenAt = seeded.nextLong(
+                        0,
+                        9 * day,
+                    ),
+                )
+        }
+        val start = 10 * day
+        val plan = TriviaPlanner.plan(heroes, progress, start)
+        val transcript = buildString {
+            appendLine(
+                "plan due=${plan.due} fresh=${plan.fresh} focus=${plan.focusHeroId} ${plan.facts.map {
+                    it.key
+                }}",
+            )
+            val planned = TriviaConfig(length = plan.size, answerStyle = AnswerStyle.ADAPTIVE)
+            val survival = TriviaConfig(length = TriviaConfig.ENDLESS)
+            val all = heroes.flatMap { it.second }
+            val rounds = listOf(
+                Triple("planned", plan.facts, planned to TriviaDraw.PLANNED),
+                Triple("survival", all, survival to TriviaDraw.SURVIVAL),
+                Triple("practice", all, TriviaConfig(length = 30) to TriviaDraw.WEIGHTED),
+            )
+            var stats = TriviaStats()
+            rounds.forEachIndexed { r, (name, pool, setup) ->
+                val rng = Random(100 + r)
+                var session = TriviaEngine.start(pool, ranges, progress, setup.first, rng, setup.second, deck, start)
+                var n = 0
+                while (session.current != null && n < 60) {
+                    val q = session.current!!
+                    val right = n % 4 != 1
+                    val answer = when (q) {
+                        is TriviaQuestion.CardNumber ->
+                            TriviaAnswer.Number(if (right) q.fact.value else q.choices.first { it != q.fact.value })
+
+                        is TriviaQuestion.HigherInitiative ->
+                            TriviaAnswer.Duel(if (right) TriviaEngine.duelAnswer(q) else DuelPick.TIE)
+
+                        is TriviaQuestion.WhichCard ->
+                            TriviaAnswer.Card(
+                                if (right) {
+                                    q.fact.cardId
+                                } else {
+                                    q.options.first {
+                                        it.cardId != q.fact.cardId
+                                    }.cardId
+                                },
+                            )
+
+                        is TriviaQuestion.WhoseCard ->
+                            TriviaAnswer.Hero(if (right) q.fact.heroId else q.heroIds.first { it != q.fact.heroId })
+                    }
+                    val outcome = TriviaEngine.answer(session, answer, start + n * 4_000L, answerMillis = n * 700L)
+                    appendLine(
+                        "$name ${canon(q)} correct=${outcome.correct} score=${outcome.session.score} " +
+                            "lives=${outcome.session.lives} level=${outcome.session.level} " +
+                            "updates=${outcome.updates.lines()}",
+                    )
+                    if (outcome.correct) stats = TriviaDaily.add(stats, 10 + r, 1)
+                    session = TriviaEngine.next(outcome.session, rng)
+                    n++
+                }
+                stats = TriviaDaily.survival(stats, session.score, session.correctCount)
+                appendLine("$name over after $n: ${TriviaDaily.view(stats, 10 + r)} $stats")
+            }
+        }
+        assertTranscript("ad0cf22deb7ac01b88babea3a74b7c584c6d9a1644aa426a36aa74b64e6d7563", transcript, "trivia games")
     }
 
     private fun Random.document(): SyncDocument {

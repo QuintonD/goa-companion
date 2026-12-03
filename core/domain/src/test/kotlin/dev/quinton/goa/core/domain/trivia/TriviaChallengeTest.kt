@@ -15,6 +15,8 @@ class TriviaChallengeTest {
     private fun rightAnswer(question: TriviaQuestion): TriviaAnswer = when (question) {
         is TriviaQuestion.CardNumber -> TriviaAnswer.Number(question.fact.value)
         is TriviaQuestion.HigherInitiative -> TriviaAnswer.Duel(TriviaEngine.duelAnswer(question))
+        is TriviaQuestion.WhichCard -> TriviaAnswer.Card(question.fact.cardId)
+        is TriviaQuestion.WhoseCard -> TriviaAnswer.Hero(question.fact.heroId)
     }
 
     private fun wrongAnswer(question: TriviaQuestion): TriviaAnswer = when (question) {
@@ -22,6 +24,14 @@ class TriviaChallengeTest {
 
         is TriviaQuestion.HigherInitiative ->
             TriviaAnswer.Duel(DuelPick.entries.first { it != TriviaEngine.duelAnswer(question) })
+
+        is TriviaQuestion.WhichCard -> TriviaAnswer.Card(
+            question.options.first {
+                it.cardId != question.fact.cardId
+            }.cardId,
+        )
+
+        is TriviaQuestion.WhoseCard -> TriviaAnswer.Hero(question.heroIds.first { it != question.fact.heroId })
     }
 
     /** Plays a whole Challenge, answering right when [right] says so. */
@@ -65,7 +75,11 @@ class TriviaChallengeTest {
             session.results.forEach { r ->
                 when (val q = r.question) {
                     is TriviaQuestion.CardNumber -> assertThat(q.choices.size).isAtMost(TriviaEngine.CHOICE_COUNT)
+
                     is TriviaQuestion.HigherInitiative -> duels++
+
+                    // The Challenge stays as it was when the board began: numbers and duels only (ADR-091).
+                    else -> error("seed $seed: a Challenge asked $q")
                 }
             }
             // Never the same card twice in a row.

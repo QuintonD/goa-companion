@@ -24,6 +24,8 @@ class TriviaEngineTest {
     private fun rightAnswer(question: TriviaQuestion): TriviaAnswer = when (question) {
         is TriviaQuestion.CardNumber -> TriviaAnswer.Number(question.fact.value)
         is TriviaQuestion.HigherInitiative -> TriviaAnswer.Duel(TriviaEngine.duelAnswer(question))
+        is TriviaQuestion.WhichCard -> TriviaAnswer.Card(question.fact.cardId)
+        is TriviaQuestion.WhoseCard -> TriviaAnswer.Hero(question.fact.heroId)
     }
 
     private fun wrongAnswer(question: TriviaQuestion): TriviaAnswer = when (question) {
@@ -31,6 +33,14 @@ class TriviaEngineTest {
 
         is TriviaQuestion.HigherInitiative ->
             TriviaAnswer.Duel(DuelPick.entries.first { it != TriviaEngine.duelAnswer(question) })
+
+        is TriviaQuestion.WhichCard -> TriviaAnswer.Card(
+            question.options.first {
+                it.cardId != question.fact.cardId
+            }.cardId,
+        )
+
+        is TriviaQuestion.WhoseCard -> TriviaAnswer.Hero(question.heroIds.first { it != question.fact.heroId })
     }
 
     private fun TriviaSession.reply(right: Boolean) =
@@ -518,6 +528,10 @@ class TriviaEngineTest {
 
     // --- Property-style sweep over the real catalog ---
 
+    /** Recall from the whole range: the setup says so, or Adaptive and the number is half learned. */
+    private fun asksRecall(config: TriviaConfig, box: Int) = config.answerStyle == AnswerStyle.RECALL ||
+        (config.answerStyle == AnswerStyle.ADAPTIVE && box >= TriviaEngine.RECALL_FROM_BOX)
+
     @Test
     fun `random real quizzes never break the invariants`() {
         val heroIds = catalog.heroes.map { it.id }
@@ -569,7 +583,7 @@ class TriviaEngineTest {
                         assertWithMessage(label).that(question.choices).contains(question.fact.value)
                         assertWithMessage(label).that(question.choices).isInStrictOrder()
                         assertWithMessage(label).that(range).containsAtLeastElementsIn(question.choices)
-                        if (config.answerStyle == AnswerStyle.RECALL) {
+                        if (asksRecall(config, TriviaMastery.box(question.fact, session.progress[question.fact.key]))) {
                             assertWithMessage(label).that(question.choices).isEqualTo(range)
                         } else {
                             val count = minOf(TriviaEngine.CHOICE_COUNT, range.size)
@@ -584,6 +598,9 @@ class TriviaEngineTest {
                         val duelStats = question.facts.map { it.stat }.toSet()
                         assertWithMessage(label).that(duelStats).containsExactly(TriviaStat.INITIATIVE)
                     }
+
+                    // Without a deck around the pool a round asks numbers and duels only.
+                    else -> error("$label asked $question")
                 }
                 val right = random.nextInt(10) < 7
                 val outcome = session.reply(right)
@@ -605,7 +622,7 @@ class TriviaEngineTest {
                         lastAsked[question.fact.key] = asked
                     }
 
-                    is TriviaQuestion.HigherInitiative -> assertWithMessage(label).that(outcome.updates).isEmpty()
+                    else -> assertWithMessage(label).that(outcome.updates).isEmpty()
                 }
                 asked++
                 assertWithMessage(label).that(outcome.session.results).hasSize(asked)

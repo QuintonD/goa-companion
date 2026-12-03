@@ -15,6 +15,13 @@ enum class AnswerStyle {
     /** Every number the stat takes on any card (1–13 for Initiative): recall, not recognition. */
     @SerialName("recall")
     RECALL,
+
+    /**
+     * Four choices while a number is new, the whole range once it is half learned
+     * ([TriviaEngine.RECALL_FROM_BOX]): recognising it first, then recalling it (ADR-091).
+     */
+    @SerialName("adaptive")
+    ADAPTIVE,
 }
 
 /** A quiz the player set up. Hero scope is resolved by the caller into the fact pool. */
@@ -27,8 +34,14 @@ data class TriviaConfig(
     val answerStyle: AnswerStyle = AnswerStyle.CHOICES,
     /** Questions per round; [ENDLESS] = until the player stops. */
     val length: Int = DEFAULT_LENGTH,
-    /** Mix in "which card has the higher initiative?" questions (needs Initiative in [stats]). */
+    /**
+     * Mix in the other kinds of question (ADR-091): "which card has the higher initiative?" (needs
+     * Initiative in [stats]), "which of this hero's cards has Attack 5?" and "whose card is this?".
+     * The stored name is from when duels were the only other kind.
+     */
     val duels: Boolean = true,
+    /** Move on by itself a moment after a right answer; a miss always waits for Next (ADR-091). */
+    val autoNext: Boolean = true,
 ) {
     /**
      * The setup of a "Practise the missed ones" round on [missedFacts] numbers: no duels, and two
@@ -122,11 +135,31 @@ sealed interface TriviaQuestion {
     /** "Which card has the higher initiative?" — [first] or [second], or a tie. */
     data class HigherInitiative(val first: TriviaFact, val second: TriviaFact) : TriviaQuestion
 
-    /** Facts shown in the answer. */
+    /**
+     * "Which of this hero's cards has [fact]'s number?" — one of [options], cards of the same hero
+     * that print the stat; only [fact]'s card prints that value (ADR-091).
+     */
+    data class WhichCard(val fact: TriviaFact, val options: List<TriviaFact>) : TriviaQuestion
+
+    /** "Whose card is this?" — [fact]'s card, answered with one of [heroIds] (ADR-091). */
+    data class WhoseCard(val fact: TriviaFact, val heroIds: List<String>) : TriviaQuestion
+
+    /** The numbers the answer shows: what a miss brings back and "Practise the missed ones" asks. */
     val facts: List<TriviaFact>
         get() = when (this) {
             is CardNumber -> listOf(fact)
             is HigherInitiative -> listOf(first, second)
+            is WhichCard -> listOf(fact)
+            is WhoseCard -> emptyList()
+        }
+
+    /** The cards the question is about: not asked about again straight away. */
+    val cardIds: List<String>
+        get() = when (this) {
+            is CardNumber -> listOf(fact.cardId)
+            is HigherInitiative -> listOf(first.cardId, second.cardId)
+            is WhichCard -> listOf(fact.cardId)
+            is WhoseCard -> listOf(fact.cardId)
         }
 }
 
@@ -136,6 +169,15 @@ sealed interface TriviaAnswer {
     data class Number(val value: Int) : TriviaAnswer
 
     data class Duel(val pick: DuelPick) : TriviaAnswer
+
+    /** The card picked in a [TriviaQuestion.WhichCard]. */
+    data class Card(val cardId: String) : TriviaAnswer
+
+    /** The hero picked in a [TriviaQuestion.WhoseCard]. */
+    data class Hero(val heroId: String) : TriviaAnswer
+
+    /** Survival's clock ran out before an answer: wrong, whatever the question. */
+    data object TimeUp : TriviaAnswer
 }
 
 data class TriviaResult(val question: TriviaQuestion, val answer: TriviaAnswer, val correct: Boolean)
@@ -153,6 +195,19 @@ enum class TriviaDraw {
      * (a duel uses up both its cards' Initiative), no retries. Scores compare across players.
      */
     UNIFORM,
+
+    /**
+     * The day's session (ADR-091): the pool is the plan ([TriviaPlanner]) and is asked in its order,
+     * each number once; a miss comes back as in practice and takes a later number's place.
+     */
+    PLANNED,
+
+    /**
+     * Survival (ADR-091): three lives, no end but the last life. Uniform, nothing asked twice; the
+     * cards open with Basic and Tier I and widen as the level climbs ([TriviaEngine.survivalGroups]),
+     * and from [TriviaEngine.SURVIVAL_RECALL_LEVEL] a number is recalled, not picked from four.
+     */
+    SURVIVAL,
 }
 
 /**
@@ -169,8 +224,23 @@ data class TriviaSession(
     val results: List<TriviaResult> = emptyList(),
     val retries: List<TriviaRetry> = emptyList(),
     val draw: TriviaDraw = TriviaDraw.WEIGHTED,
+    /** The catalog around the pool, for the other kinds of question; empty = number questions and duels only. */
+    val deck: TriviaDeck = TriviaDeck.EMPTY,
+    /** The time of the round's last event (epoch ms): what "due" is measured against in a weighted draw. */
+    val at: Long = 0,
+    /** Points so far and the points of the last answer ([TriviaScore]). */
+    val score: Int = 0,
+    val lastPoints: Int = 0,
+    /** Lives left in Survival; null in every other round. */
+    val lives: Int? = null,
 ) {
     val finished: Boolean get() = current == null
+
+    /** Survival's level, from 1: one up for every [TriviaEngine.SURVIVAL_LEVEL_UP] right answers. */
+    val level: Int get() = 1 + correctCount / TriviaEngine.SURVIVAL_LEVEL_UP
+
+    /** The multiplier the next right answer gets ([TriviaScore.combo]). */
+    val combo: Int get() = TriviaScore.combo(streak + 1)
     val answered: Boolean get() = answer != null
     val correctCount: Int get() = results.count { it.correct }
 
@@ -226,6 +296,22 @@ object TriviaEngine {
 
     const val CHOICE_COUNT = 4
 
+    /** Shares of the other kinds of question, where the setup mixes them in and they are possible. */
+    const val MIX_DUEL = 0.15
+    const val MIX_WHICH = 0.15
+    const val MIX_WHOSE = 0.1
+
+    /** With [AnswerStyle.ADAPTIVE], a number in this box or higher is recalled from the whole range. */
+    const val RECALL_FROM_BOX = 2
+
+    const val SURVIVAL_LIVES = 3
+
+    /** Right answers per Survival level. */
+    const val SURVIVAL_LEVEL_UP = 5
+
+    /** From this level Survival's numbers are recalled from the whole range. */
+    const val SURVIVAL_RECALL_LEVEL = 4
+
     fun start(
         pool: List<TriviaFact>,
         ranges: Map<TriviaStat, List<Int>>,
@@ -233,17 +319,33 @@ object TriviaEngine {
         config: TriviaConfig,
         random: Random = Random.Default,
         draw: TriviaDraw = TriviaDraw.WEIGHTED,
+        deck: TriviaDeck = TriviaDeck.EMPTY,
+        now: Long = 0,
     ): TriviaSession {
-        val empty = TriviaSession(config, pool.distinctBy { it.key }, ranges, progress, current = null, draw = draw)
+        val empty = TriviaSession(
+            config,
+            pool.distinctBy { it.key },
+            ranges,
+            progress,
+            current = null,
+            draw = draw,
+            deck = deck,
+            at = now,
+            lives = if (draw == TriviaDraw.SURVIVAL) SURVIVAL_LIVES else null,
+        )
         return if (empty.pool.isEmpty()) empty else empty.ask(pick(empty, random))
     }
 
-    /** Scores [answer] to the current question. Ignored (no updates) if already answered or finished. */
-    fun answer(session: TriviaSession, answer: TriviaAnswer, now: Long): TriviaOutcome {
+    /**
+     * Scores [answer] to the current question, given [answerMillis] after it appeared (for the
+     * points' speed bonus). Ignored (no updates) if already answered or finished.
+     */
+    fun answer(session: TriviaSession, answer: TriviaAnswer, now: Long, answerMillis: Long? = null): TriviaOutcome {
         val question = session.current
         if (question == null || session.answered) return TriviaOutcome(session, correct = false, updates = emptyMap())
         val correct = isCorrect(question, answer)
-        // Only a card-number question tests a number exactly; a duel can be right by a rough sense of order.
+        // Only a card-number question tests a number exactly; a duel can be right by a rough sense of order, and
+        // picking a card or a hero from four is recognition.
         val updates = when (question) {
             is TriviaQuestion.CardNumber -> mapOf(
                 question.fact.key to TriviaMastery.record(
@@ -255,29 +357,49 @@ object TriviaEngine {
                 ),
             )
 
-            is TriviaQuestion.HigherInitiative -> emptyMap()
+            is TriviaQuestion.HigherInitiative, is TriviaQuestion.WhichCard, is TriviaQuestion.WhoseCard -> emptyMap()
         }
         val asked = session.results.size + 1
-        val retries = if (correct || session.draw == TriviaDraw.UNIFORM) {
-            // A Challenge never asks a number twice, so a miss isn't queued again.
+        val retries = if (correct || session.draw == TriviaDraw.UNIFORM || session.draw == TriviaDraw.SURVIVAL) {
+            // A Challenge and a Survival run never ask a number twice, so a miss isn't queued again.
             session.retries
         } else {
             session.retries + question.facts.filter { f -> session.retries.none { it.fact.key == f.key } }
                 .map { TriviaRetry(it, dueAfter = asked + RETRY_GAP) }
+        }
+        val points = if (correct) TriviaScore.points(session.streak + 1, answerMillis) else 0
+        val rightSoFar = session.correctCount + if (correct) 1 else 0
+        val lives = session.lives?.let { lives ->
+            when {
+                !correct -> lives - 1
+
+                // A level cleared gives a life back, never more than the run began with.
+                rightSoFar % SURVIVAL_LEVEL_UP == 0 -> (lives + 1).coerceAtMost(SURVIVAL_LIVES)
+
+                else -> lives
+            }
         }
         val next = session.copy(
             answer = answer,
             results = session.results + TriviaResult(question, answer, correct),
             progress = session.progress + updates,
             retries = retries,
+            at = now,
+            score = session.score + points,
+            lastPoints = points,
+            lives = lives,
         )
         return TriviaOutcome(next, correct, updates)
     }
 
+    /** True when the answer just given ends the round: its last question, or Survival's last life. */
+    fun isLast(session: TriviaSession): Boolean =
+        (session.length?.let { session.results.size >= it } ?: false) || session.lives?.let { it <= 0 } == true
+
     /** Moves on after an answer: the next question, or the end of the round. */
     fun next(session: TriviaSession, random: Random = Random.Default): TriviaSession {
         if (session.finished || !session.answered) return session
-        val done = session.length?.let { session.results.size >= it } ?: false
+        val done = isLast(session)
         return if (done) {
             session.copy(current = null, answer = null)
         } else {
@@ -309,6 +431,8 @@ object TriviaEngine {
     fun isCorrect(question: TriviaQuestion, answer: TriviaAnswer): Boolean = when (question) {
         is TriviaQuestion.CardNumber -> (answer as? TriviaAnswer.Number)?.value == question.fact.value
         is TriviaQuestion.HigherInitiative -> (answer as? TriviaAnswer.Duel)?.pick == duelAnswer(question)
+        is TriviaQuestion.WhichCard -> (answer as? TriviaAnswer.Card)?.cardId == question.fact.cardId
+        is TriviaQuestion.WhoseCard -> (answer as? TriviaAnswer.Hero)?.heroId == question.fact.heroId
     }
 
     fun duelAnswer(question: TriviaQuestion.HigherInitiative): DuelPick = when {
@@ -317,8 +441,125 @@ object TriviaEngine {
         else -> DuelPick.TIE
     }
 
-    private fun pick(session: TriviaSession, random: Random): TriviaQuestion =
-        if (session.draw == TriviaDraw.UNIFORM) pickUniform(session, random) else pickWeighted(session, random)
+    private fun pick(session: TriviaSession, random: Random): TriviaQuestion = when (session.draw) {
+        TriviaDraw.UNIFORM -> pickUniform(session, random)
+        TriviaDraw.WEIGHTED -> pickWeighted(session, random)
+        TriviaDraw.PLANNED -> pickPlanned(session, random)
+        TriviaDraw.SURVIVAL -> pickSurvival(session, random)
+    }
+
+    /** The card tiers Survival asks at [level]: the cards a game opens with first, the Ultimate last. */
+    fun survivalGroups(level: Int): Set<CardGroup> = when {
+        level <= 1 -> setOf(CardGroup.BASIC, CardGroup.TIER_1)
+        level == 2 -> setOf(CardGroup.BASIC, CardGroup.TIER_1, CardGroup.TIER_2)
+        else -> CardGroup.entries.toSet()
+    }
+
+    /**
+     * Survival's draw: uniform over the level's cards not asked yet this run (then over any card
+     * not asked yet), never the card just asked when another is left. Progress plays no part.
+     */
+    private fun pickSurvival(session: TriviaSession, random: Random): TriviaQuestion {
+        val used = session.results.flatMapTo(HashSet()) { r -> r.question.facts.map { it.key } }
+        val fresh = session.pool.filter { it.key !in used }.ifEmpty { session.pool }
+        val groups = survivalGroups(session.level)
+        val tier = fresh.filter { fact ->
+            session.deck.group(fact.cardId)?.let { it in groups } ?: true
+        }.ifEmpty { fresh }
+        val last = session.lastCards()
+        val candidates = tier.filter { it.cardId !in last }.ifEmpty { tier }
+        val fact = candidates.random(random)
+        return mixed(session, fact, candidates, random)
+            ?: numberQuestion(session, fact, random, recall = session.level >= SURVIVAL_RECALL_LEVEL)
+    }
+
+    /**
+     * The day's session: a due retry first, then the plan's next number not asked yet (skipping the
+     * card just asked when another is left). With the plan used up it goes on as a weighted draw.
+     */
+    private fun pickPlanned(session: TriviaSession, random: Random): TriviaQuestion {
+        val asked = session.results.size
+        val last = session.lastCards()
+        val elsewhere = session.pool.any { it.cardId !in last }
+        val due = session.retries.firstOrNull { it.dueAfter <= asked && (it.fact.cardId !in last || !elsewhere) }
+        if (due != null) return numberQuestion(session, due.fact, random)
+        val used = session.results.flatMapTo(HashSet()) { r -> r.question.facts.map { it.key } }
+        val open = session.pool.filter { it.key !in used }
+        val fact = open.firstOrNull { it.cardId !in last } ?: open.firstOrNull() ?: return pickWeighted(session, random)
+        // A number never answered before is asked as a number first: the other kinds assume it has been met.
+        val met = TriviaMastery.current(fact, session.progress[fact.key]) != null
+        return (if (met) mixed(session, fact, open, random) else null) ?: numberQuestion(session, fact, random)
+    }
+
+    /**
+     * [fact] asked as one of the other kinds of question, at their shares, when the setup mixes them
+     * in and the kind rolled is possible here; null = ask it as a number. [around] are the facts a
+     * duel may take its second card from.
+     */
+    private fun mixed(
+        session: TriviaSession,
+        fact: TriviaFact,
+        around: List<TriviaFact>,
+        random: Random,
+    ): TriviaQuestion? {
+        if (!session.config.duels || session.deck.facts.isEmpty()) return null
+        val roll = random.nextDouble()
+        return when {
+            roll < MIX_DUEL -> duelWith(session, fact, around, random)
+            roll < MIX_DUEL + MIX_WHICH -> whichCard(session, fact, random)
+            roll < MIX_DUEL + MIX_WHICH + MIX_WHOSE -> whoseCard(session, fact, random)
+            else -> null
+        }
+    }
+
+    /** A duel between [fact]'s card and another from [around] (close in initiative first); null when it can't be. */
+    private fun duelWith(
+        session: TriviaSession,
+        fact: TriviaFact,
+        around: List<TriviaFact>,
+        random: Random,
+    ): TriviaQuestion? {
+        if (fact.stat != TriviaStat.INITIATIVE) return null
+        val last = session.lastCards()
+        val others = around.filter {
+            it.stat == TriviaStat.INITIATIVE && it.cardId != fact.cardId && it.cardId !in last
+        }
+        if (others.isEmpty()) return null
+        val second = others.filter { abs(it.value - fact.value) <= DUEL_CLOSE }.ifEmpty { others }.random(random)
+        return if (random.nextBoolean()) {
+            TriviaQuestion.HigherInitiative(fact, second)
+        } else {
+            TriviaQuestion.HigherInitiative(second, fact)
+        }
+    }
+
+    /**
+     * "Which of the hero's cards has this number?": [fact]'s card among [CHOICE_COUNT] cards of its
+     * hero that print the stat, the others with a different value (the nearest values first, so it
+     * isn't given away). Null when the hero has too few such cards.
+     */
+    private fun whichCard(session: TriviaSession, fact: TriviaFact, random: Random): TriviaQuestion? {
+        val others = session.deck.of(fact.heroId, fact.stat).filter {
+            it.cardId != fact.cardId && it.value != fact.value
+        }
+        if (others.size < CHOICE_COUNT - 1) return null
+        val near = others.shuffled(random).sortedBy { abs(it.value - fact.value) }.take(CHOICE_COUNT - 1)
+        return TriviaQuestion.WhichCard(fact, (near + fact).shuffled(random))
+    }
+
+    /**
+     * "Whose card is this?": [fact]'s hero among [CHOICE_COUNT] heroes of the round. Only in a round
+     * over that many heroes (in a one-hero round every card is that hero's), and never beside a hero
+     * who has a card of the same name.
+     */
+    private fun whoseCard(session: TriviaSession, fact: TriviaFact, random: Random): TriviaQuestion? {
+        val heroes = session.poolHeroes
+        if (heroes.size < CHOICE_COUNT) return null
+        val sameName = session.deck.heroesSharingName(fact.cardId)
+        val others = heroes.filter { it != fact.heroId && it !in sameName }
+        if (others.size < CHOICE_COUNT - 1) return null
+        return TriviaQuestion.WhoseCard(fact, (others.shuffled(random).take(CHOICE_COUNT - 1) + fact.heroId).sorted())
+    }
 
     /**
      * The Challenge's draw: uniform over the facts not asked yet this round (a duel's two facts
@@ -357,19 +598,40 @@ object TriviaEngine {
         // A duel needs two cards besides the ones just asked, so it never repeats the last card.
         val initiative = session.pool.filter { it.stat == TriviaStat.INITIATIVE && it.cardId !in last }
         val canDuel = session.config.duels && initiative.map { it.cardId }.distinct().size >= 2
-        return if (canDuel && random.nextDouble() < DUEL_SHARE) {
-            duel(session, initiative, random)
+        if (canDuel && random.nextDouble() < DUEL_SHARE) return duel(session, initiative, random)
+        val fact = weighted(session, avoidRecent(session, session.pool), random)
+        // The other kinds only with a catalog around the pool, and only for a number met before.
+        val met = TriviaMastery.current(fact, session.progress[fact.key]) != null
+        val other = if (session.config.duels && session.deck.facts.isNotEmpty() && met) {
+            val roll = random.nextDouble()
+            when {
+                roll < MIX_WHICH -> whichCard(session, fact, random)
+                roll < MIX_WHICH + MIX_WHOSE -> whoseCard(session, fact, random)
+                else -> null
+            }
         } else {
-            numberQuestion(session, weighted(session, avoidRecent(session, session.pool), random), random)
+            null
         }
+        return other ?: numberQuestion(session, fact, random)
     }
 
-    private fun numberQuestion(session: TriviaSession, fact: TriviaFact, random: Random): TriviaQuestion.CardNumber {
+    private fun numberQuestion(
+        session: TriviaSession,
+        fact: TriviaFact,
+        random: Random,
+        recall: Boolean = false,
+    ): TriviaQuestion.CardNumber {
         val range = (session.ranges[fact.stat].orEmpty() + fact.value).distinct().sorted()
-        val choices = when (session.config.answerStyle) {
+        val style = when {
+            recall -> AnswerStyle.RECALL
+            session.config.answerStyle != AnswerStyle.ADAPTIVE -> session.config.answerStyle
+            TriviaMastery.box(fact, session.progress[fact.key]) >= RECALL_FROM_BOX -> AnswerStyle.RECALL
+            else -> AnswerStyle.CHOICES
+        }
+        val choices = when (style) {
             AnswerStyle.RECALL -> range
 
-            AnswerStyle.CHOICES -> {
+            AnswerStyle.CHOICES, AnswerStyle.ADAPTIVE -> {
                 // A run of neighbouring values with the answer at a random place in it. (The nearest
                 // values alone would keep an inner answer off both ends: a tell.)
                 val count = CHOICE_COUNT.coerceAtMost(range.size)
@@ -394,8 +656,10 @@ object TriviaEngine {
     }
 
     /** Cards of the question just answered. */
-    private fun TriviaSession.lastCards(): Set<String> =
-        results.lastOrNull()?.question?.facts?.map { it.cardId }?.toSet().orEmpty()
+    private fun TriviaSession.lastCards(): Set<String> = results.lastOrNull()?.question?.cardIds?.toSet().orEmpty()
+
+    /** Heroes the round's numbers come from. */
+    private val TriviaSession.poolHeroes: List<String> get() = pool.map { it.heroId }.distinct()
 
     /**
      * [facts] not on the cards of the last [RECENT_CARDS] questions. When that leaves none the
@@ -403,7 +667,7 @@ object TriviaEngine {
      */
     private fun avoidRecent(session: TriviaSession, facts: List<TriviaFact>): List<TriviaFact> {
         for (window in RECENT_CARDS downTo 1) {
-            val recent = session.results.takeLast(window).flatMap { r -> r.question.facts.map { it.cardId } }.toSet()
+            val recent = session.results.takeLast(window).flatMap { r -> r.question.cardIds }.toSet()
             val fresh = facts.filter { it.cardId !in recent }
             if (fresh.isNotEmpty()) return fresh
         }
@@ -412,7 +676,7 @@ object TriviaEngine {
 
     /** Weighted towards facts the player missed, hasn't seen, or is still learning. */
     private fun weighted(session: TriviaSession, facts: List<TriviaFact>, random: Random): TriviaFact {
-        val weights = facts.map { weight(it, session.progress[it.key]) }
+        val weights = facts.map { weight(it, session.progress[it.key], session.at) }
         var roll = random.nextDouble() * weights.sum()
         facts.forEachIndexed { i, fact ->
             roll -= weights[i]
@@ -421,9 +685,13 @@ object TriviaEngine {
         return facts.last()
     }
 
-    internal fun weight(fact: TriviaFact, progress: FactProgress?): Double {
+    /**
+     * How much a fact is favoured in a weighted draw at [now]: missed most, then a number whose rest
+     * is over ([TriviaSchedule]), then new ones, then the rest by how far they are from learned.
+     */
+    internal fun weight(fact: TriviaFact, progress: FactProgress?, now: Long = 0): Double {
         val p = TriviaMastery.current(fact, progress) ?: return WEIGHT_UNSEEN
-        return when (p.box) {
+        val byBox = when (p.box) {
             0 -> WEIGHT_MISSED
             1 -> 4.0
             2 -> 2.0
@@ -431,7 +699,10 @@ object TriviaEngine {
             4 -> 0.5
             else -> 0.25
         }
+        return if (p.box > 0 && now >= TriviaSchedule.dueAt(p)) maxOf(byBox, WEIGHT_DUE) else byBox
     }
+
+    private const val WEIGHT_DUE = 5.0
 
     private const val WEIGHT_UNSEEN = 3.0
     private const val WEIGHT_MISSED = 6.0
