@@ -3766,3 +3766,114 @@ html:has(.goa-app.has-timerbar) {
   background: var(--parchment);
   padding: 8px 11px;
 }
+
+/* ---- Trivia as a game (ADR-091): modes, the day, points, lives, the learn moment ---- */
+.goa-trivia-home > .goa-segmented { margin-bottom: var(--sp-md); }
+.goa-trivia-home > .goa-trivia-playing + .goa-trivia-note { margin-bottom: 0; }
+.goa-trivia-today {
+  display: flex; align-items: center; gap: var(--sp-lg); width: 100%; margin-top: var(--sp-md);
+  min-height: 88px; padding: var(--sp-md) var(--sp-lg); text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border: 1px solid var(--engraved); border-radius: var(--radius-card); background: var(--surface);
+}
+.goa-trivia-today:active { background: color-mix(in srgb, var(--on-surface) 8%, var(--surface)); }
+.goa-trivia-today-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.goa-trivia-today-text .goa-trivia-heroline { margin-top: var(--sp-xs); }
+.goa-trivia-ring {
+  --fill: var(--secondary); --share: 0%;
+  position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: conic-gradient(var(--fill) var(--share), var(--surface-high) 0);
+  font-size: 1.25rem; font-weight: 700; color: var(--on-surface);
+}
+.goa-trivia-ring::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--surface); }
+.goa-trivia-ring > * { position: relative; }
+.goa-trivia-ring.met { --fill: var(--verified); color: var(--verified); }
+.goa-trivia-streak { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--primary); font-weight: 700; }
+.goa-trivia-streak > .t-numeric { color: var(--on-surface); }
+.goa-trivia-custom { margin-top: var(--sp-lg); }
+.goa-trivia-chevron { flex: none; color: var(--on-surface-variant); display: inline-flex; }
+.goa-trivia-home > .goa-trivia-setup { margin-top: var(--sp-md); }
+.goa-trivia-custom-start { display: flex; flex-direction: column; gap: var(--sp-xs); margin-top: var(--sp-md); }
+.goa-trivia-custom-start > p { margin: 0; }
+.goa-trivia-custom-start > .goa-button { margin-top: var(--sp-xs); min-height: 52px; }
+.goa-trivia-survival { display: flex; flex-direction: column; gap: var(--sp-sm); padding: var(--sp-sm); }
+.goa-trivia-survival > p { margin: 0; }
+.goa-trivia-lives { display: inline-flex; align-items: center; gap: 2px; }
+.goa-trivia-life { display: inline-flex; }
+.goa-trivia-life.left { color: var(--error); }
+.goa-trivia-life.lost { color: var(--on-surface-variant); }
+.goa-trivia-lives.big .goa-icon { width: 28px; height: 28px; }
+.goa-trivia-medal { display: inline-flex; flex: none; }
+.goa-trivia-medal.bronze { color: var(--primary); }
+.goa-trivia-medal.silver { color: var(--card-silver); }
+.goa-trivia-medal.gold { color: var(--card-gold); }
+.goa-trivia-startbar-buttons > .goa-button { flex: 1 1 auto; }
+@container trivia-home (min-width: 560px) {
+  .goa-trivia-startbar { justify-content: flex-end; }
+  .goa-trivia-startbar-buttons > .goa-button { min-width: 240px; }
+}
+
+/* Quiz header: where the round is on the left, the points on the right. */
+.goa-trivia-quiz-where { display: inline-flex; align-items: center; gap: var(--sp-sm); min-width: 0; }
+.goa-trivia-quiz-number { font-weight: 600; }
+.goa-trivia-quiz-player { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goa-trivia-quiz-count { align-items: center; flex-wrap: nowrap; }
+.goa-trivia-score-readout { flex: none; display: inline-flex; align-items: center; gap: var(--sp-sm); }
+.goa-trivia-points { font-size: 1.25rem; font-weight: 700; color: var(--on-surface); }
+.goa-trivia-combo {
+  padding: 0 var(--sp-sm); border-radius: 999px; font-weight: 700;
+  background: var(--primary); color: var(--on-primary);
+}
+.goa-trivia-points-flash { font-weight: 700; color: var(--secondary); animation: goa-trivia-pop 600ms var(--ease-decelerate); }
+@keyframes goa-trivia-pop { from { opacity: 0; transform: translateY(6px) scale(0.8); } to { opacity: 1; transform: none; } }
+.goa-trivia-timer > div { transition: none; }
+@keyframes goa-trivia-drain {
+  60% { background: var(--secondary); }
+  to { width: 0; background: var(--error); }
+}
+.goa-trivia-autonext { height: 3px; margin: calc(-1 * var(--sp-md)) calc(-1 * var(--sp-screen)) var(--sp-md); overflow: hidden; }
+.goa-trivia-autonext > div { height: 100%; width: 0; background: var(--secondary); animation: goa-trivia-fill linear forwards; }
+@keyframes goa-trivia-fill { to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .goa-trivia-points-flash { animation: none; }
+}
+
+/* The other kinds of question */
+.goa-trivia-duel-ask > .goa-trivia-heroline { margin-bottom: var(--sp-sm); }
+.goa-trivia-duel.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.goa-trivia-duel-tile.compact { min-height: 96px; }
+.goa-trivia-choice.hero { gap: var(--sp-sm); justify-content: flex-start; padding: var(--sp-sm) 26px var(--sp-sm) var(--sp-sm); font: 600 1rem/1.25rem var(--font-body); white-space: normal; text-align: left; }
+.goa-trivia-choices.four .goa-trivia-choice.hero { min-height: 64px; }
+.goa-trivia-choice.hero > .goa-trivia-medallion { flex: none; }
+.goa-trivia-choice.hero > span:not(.goa-trivia-badge):not(.goa-trivia-medallion) { min-width: 0; overflow-wrap: anywhere; }
+
+/* The learn moment: every number on the card, the one asked ringed */
+.goa-trivia-numbers { display: flex; flex-wrap: wrap; gap: var(--sp-sm); }
+.goa-trivia-number {
+  display: inline-flex; flex-direction: column; align-items: center; min-width: 52px; padding: var(--sp-xs) var(--sp-sm);
+  border: 1px solid var(--engraved); border-radius: 8px; color: var(--primary);
+}
+.goa-trivia-number > .t-numeric { font-size: 1.125rem; font-weight: 700; color: var(--on-surface); }
+.goa-trivia-number.asked { border: 2px solid var(--primary); }
+.goa-trivia-levelup {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-xs);
+  padding: var(--sp-xs) var(--sp-md); border-radius: 999px; background: var(--primary); color: var(--on-primary);
+  animation: goa-trivia-pop 600ms var(--ease-decelerate);
+}
+
+/* Summary: points, the day, the heroes that moved */
+.goa-trivia-score-points { display: flex; align-items: baseline; gap: var(--sp-sm); margin: 0; }
+.goa-trivia-score-points > .t-timer-small { color: var(--secondary); }
+.goa-trivia-daily { display: flex; align-items: center; gap: var(--sp-lg); padding: var(--sp-xs); }
+.goa-trivia-daily-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.goa-trivia-daily.met .goa-trivia-daily-text > .t-title-medium { color: var(--verified); }
+.goa-trivia-gains { display: flex; flex-direction: column; gap: var(--sp-sm); }
+.goa-trivia-gain {
+  display: flex; align-items: center; gap: var(--sp-md); padding: var(--sp-sm) var(--sp-md);
+  border: 1px solid var(--engraved); border-radius: var(--radius-card); background: var(--surface);
+}
+.goa-trivia-gain.won { border: 2px solid var(--primary); }
+.goa-trivia-medal-won {
+  flex: none; padding: 0 var(--sp-sm); border-radius: 999px; background: var(--primary); color: var(--on-primary);
+}
+.goa-trivia-times { padding: 0 var(--sp-sm); border-radius: 999px; background: var(--surface-high); color: var(--on-surface); }

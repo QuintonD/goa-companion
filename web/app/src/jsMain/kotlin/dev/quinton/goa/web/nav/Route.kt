@@ -76,12 +76,15 @@ sealed interface Route {
         val config: String,
         val factKeys: List<String> = emptyList(),
         val challenge: Boolean = false,
+        /** The round's kind (`TriviaQuizRequest.mode`): "" a round on [config], "today" or "survival" (ADR-091). */
+        val mode: String = "",
     ) :
         Route {
         override val path get() = buildString {
             append("trivia/quiz?config=").append(Routes.encode(config))
             if (factKeys.isNotEmpty()) append("&facts=").append(Routes.encode(factKeys.joinToString(",")))
             if (challenge) append("&challenge=1")
+            if (mode.isNotEmpty()) append("&mode=").append(Routes.encode(mode))
         }
         override val tab: Tab? = null
         override val parent get() = Trivia()
@@ -538,6 +541,7 @@ object Routes {
                 config = config,
                 factKeys = query.list("facts"),
                 challenge = query["challenge"] == "1",
+                mode = query["mode"].orEmpty(),
             )
         }
 

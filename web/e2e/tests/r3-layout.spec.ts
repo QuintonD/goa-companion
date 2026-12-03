@@ -151,8 +151,9 @@ test("trivia's results open at the score, not where the last question was scroll
   const check = watchErrors(page);
   await page.setViewportSize(SE);
   await open(page, "#/trivia");
+  await page.getByRole("button", { name: /^Custom quiz/ }).click();
   await page.getByRole("button", { name: "10", exact: true }).click();
-  await page.getByRole("button", { name: "Start quiz" }).click();
+  await page.getByRole("button", { name: "Start custom quiz" }).click();
   for (let i = 0; i < 160; i++) {
     if ((await title(page).textContent())?.includes("Round over")) break;
     const next = page.locator("main button", { hasText: /^Next$|^See results$/ });

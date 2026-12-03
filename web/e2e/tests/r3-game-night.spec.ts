@@ -190,7 +190,8 @@ test("the trivia challenge as Bob on iPhone B", async ({}, info) => {
   await expect(b.getByRole("button", { name: /^Playing as Bob/ })).toBeVisible();
   // The choice closes the sheet (Escape on the page itself would go Back).
   if (await b.getByRole("dialog").isVisible()) await b.getByRole("button", { name: "Close" }).click();
-  await b.getByRole("button", { name: "Challenge" }).click();
+  await b.getByRole("radio", { name: "Challenge" }).click();
+  await b.getByRole("button", { name: "Start challenge" }).click();
   await expect(title(b)).toHaveText("Challenge");
   for (let i = 0; i < 80; i++) {
     if ((await title(b).textContent())?.includes("Round over")) break;

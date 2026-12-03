@@ -15,6 +15,8 @@ class RoutesTest {
         Route.TriviaQuiz("""{"stats":["initiative"],"length":10}"""),
         Route.TriviaQuiz("{}", factKeys = listOf("arien-red-2/initiative", "brogan-gold/attack")),
         Route.TriviaQuiz("{}", challenge = true),
+        Route.TriviaQuiz("{}", mode = "today"),
+        Route.TriviaQuiz("{}", mode = "survival"),
         Route.TriviaLeaderboard,
         Route.Boards,
         Route.Board("b1"),

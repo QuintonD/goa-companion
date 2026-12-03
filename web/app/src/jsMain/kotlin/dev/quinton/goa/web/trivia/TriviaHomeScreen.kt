@@ -10,6 +10,7 @@ import dev.quinton.goa.core.data.TriviaProgressRepository
 import dev.quinton.goa.core.data.trivia.HeroOption
 import dev.quinton.goa.core.data.trivia.HeroProgressUi
 import dev.quinton.goa.core.data.trivia.PlayingAsState
+import dev.quinton.goa.core.data.trivia.TodayUi
 import dev.quinton.goa.core.data.trivia.TriviaChallengeStart
 import dev.quinton.goa.core.data.trivia.TriviaHomeAction
 import dev.quinton.goa.core.data.trivia.TriviaHomeModel
@@ -18,7 +19,9 @@ import dev.quinton.goa.core.data.trivia.TriviaQuizRequest
 import dev.quinton.goa.core.data.trivia.TriviaText
 import dev.quinton.goa.core.domain.trivia.AnswerStyle
 import dev.quinton.goa.core.domain.trivia.CardGroup
+import dev.quinton.goa.core.domain.trivia.TriviaChallenge
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
+import dev.quinton.goa.core.domain.trivia.TriviaEngine
 import dev.quinton.goa.core.domain.trivia.TriviaStat
 import dev.quinton.goa.web.LocalServices
 import dev.quinton.goa.web.nav.Route
@@ -43,6 +46,7 @@ import dev.quinton.goa.web.ui.PlayerAvatar
 import dev.quinton.goa.web.ui.RowList
 import dev.quinton.goa.web.ui.Screen
 import dev.quinton.goa.web.ui.SectionHeader
+import dev.quinton.goa.web.ui.Segmented
 import dev.quinton.goa.web.ui.publishHeight
 import dev.quinton.goa.web.ui.rememberLoad
 import kotlinx.coroutines.flow.first
@@ -66,7 +70,7 @@ import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 
 /** The quiz screen for a request of the shared trivia models. */
-internal fun TriviaQuizRequest.toRoute() = Route.TriviaQuiz(config, factKeys, challenge)
+internal fun TriviaQuizRequest.toRoute() = Route.TriviaQuiz(config, factKeys, challenge, mode)
 
 /** Why the Playing-as picker is open. */
 private enum class PlayingAsPicker {
@@ -77,6 +81,12 @@ private enum class PlayingAsPicker {
     CHALLENGE,
 }
 
+/**
+ * What the home starts: the day's practice, a Survival run on three lives (ADR-091), or the fixed, ranked
+ * Challenge (ADR-032).
+ */
+private enum class TriviaMode(val label: String) { PRACTICE("Practice"), SURVIVAL("Survival"), CHALLENGE("Challenge") }
+
 private sealed interface HomeSheet {
     data object More : HomeSheet
 
@@ -86,10 +96,11 @@ private sealed interface HomeSheet {
 }
 
 /**
- * Card trivia (ADR-028, ADR-032): who is playing, overall progress, the quiz setup and progress per
- * hero; Start quiz and the Challenge pinned at the bottom, the leaderboard on the top bar. The
- * shared [TriviaHomeModel] (the phone's too) does the work; [heroId] opens it on one hero (a hero
- * page's "Learn the numbers").
+ * Card trivia (ADR-028, ADR-032, ADR-091): Practice, Survival or Challenge first, then who is playing. Practice leads
+ * with the day (the goal, the streak and what the next session asks), then the overall progress, a quiz of the
+ * player's own making and progress per hero; Survival and Challenge show their fixed rounds. The mode's one Start is
+ * pinned at the bottom, the leaderboard on the top bar. The shared [TriviaHomeModel] (the phone's too) does the
+ * work; [heroId] opens it on one hero (a hero page's "Learn the numbers"), its custom quiz open.
  */
 @Composable
 fun TriviaHomeScreen(heroId: String?) {
@@ -114,6 +125,7 @@ fun TriviaHomeScreen(heroId: String?) {
     val playersReady = rememberLoad(Unit) { group.players.observePlayers().first() }.state !is Load.Failed
     var sheet by remember { mutableStateOf<HomeSheet?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(TriviaMode.PRACTICE) }
     val ready = state as? TriviaHomeUiState.Ready
 
     fun open(request: TriviaQuizRequest?) {
@@ -138,8 +150,13 @@ fun TriviaHomeScreen(heroId: String?) {
 
             is TriviaHomeUiState.Ready -> HomeContent(
                 state = current,
+                mode = mode,
+                onMode = { mode = it },
+                customOpenAtFirst = heroId != null,
                 onAction = model::onAction,
-                onStart = { open(model.start()) },
+                onStart = { open(model.startToday()) },
+                onStartCustom = { open(model.start()) },
+                onSurvival = { open(model.startSurvival()) },
                 onStartHero = { open(model.startHero(it)) },
                 onChooseHeroes = { sheet = HomeSheet.Heroes },
                 onChoosePlayer = { sheet = HomeSheet.PlayingAs(PlayingAsPicker.CHOOSE) },
@@ -230,32 +247,212 @@ fun TriviaHomeScreen(heroId: String?) {
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun HomeContent(
     state: TriviaHomeUiState.Ready,
+    mode: TriviaMode,
+    onMode: (TriviaMode) -> Unit,
+    customOpenAtFirst: Boolean,
     onAction: (TriviaHomeAction) -> Unit,
     onStart: () -> Unit,
+    onStartCustom: () -> Unit,
+    onSurvival: () -> Unit,
     onStartHero: (String) -> Unit,
     onChooseHeroes: () -> Unit,
     onChoosePlayer: () -> Unit,
     onChallenge: () -> Unit,
 ) {
-    // A size container: the pinned bar stacks its buttons and the Challenge line moves up into the
-    // list when they don't fit side by side (narrow screen or large text), as on Android.
+    var customOpen by remember { mutableStateOf(customOpenAtFirst) }
+    // A size container: the pinned bar's button goes full width on a narrow screen, as on Android.
     Div({ classes("goa-trivia-home") }) {
-        PlayingAsRow(state.playingAs, onChoosePlayer)
-        P({ classes("goa-trivia-challenge-line", "in-list", "t-body-small", "c-variant") }) {
-            Text(TriviaText.CHALLENGE_LINE)
+        Segmented("Mode", TriviaMode.entries, mode, { it.label }, onMode)
+        PlayingAsRow(state.playingAs, mode, onChoosePlayer)
+        when (mode) {
+            TriviaMode.CHALLENGE -> ChallengeCard()
+
+            TriviaMode.SURVIVAL -> SurvivalCard(state.survivalBest)
+
+            TriviaMode.PRACTICE -> {
+                TodayPlate(state.today, onStart)
+                OverallCard(state)
+                CustomQuizRow(state, customOpen) { customOpen = !customOpen }
+                if (customOpen) {
+                    SetupBlock(state, onAction, onChooseHeroes)
+                    CustomStart(state, onStartCustom)
+                }
+                SectionHeader("By hero")
+                Ul({ classes("goa-trivia-heroes") }) {
+                    state.heroes.forEach { hero ->
+                        Li { HeroProgressRow(hero, onClick = { onStartHero(hero.heroId) }) }
+                    }
+                }
+            }
         }
-        OverallCard(state)
-        SectionHeader("New quiz")
-        SetupBlock(state, onAction, onChooseHeroes)
-        SectionHeader("By hero")
-        P({ classes("goa-trivia-caption", "t-label-medium", "c-variant") }) { Text("Tap one to quiz it") }
-        Ul({ classes("goa-trivia-heroes") }) {
-            state.heroes.forEach { hero -> Li { HeroProgressRow(hero, onClick = { onStartHero(hero.heroId) }) } }
+        val start = when (mode) {
+            TriviaMode.PRACTICE -> onStart
+            TriviaMode.SURVIVAL -> onSurvival
+            TriviaMode.CHALLENGE -> onChallenge
         }
-        StartBar(state, onStart, onChallenge)
+        StartBar(mode, start)
+    }
+}
+
+/**
+ * The day (ADR-091): the goal as a ring that fills with right answers, the run of days it was met, and what the
+ * next session asks (numbers whose rest is over, then new ones from the hero in focus). The whole plate starts it.
+ */
+@Composable
+private fun TodayPlate(today: TodayUi, onStart: () -> Unit) {
+    val goal = today.goal
+    val session = when {
+        today.size == 0 -> "All caught up"
+        today.due == 0 -> "${today.fresh} new"
+        today.fresh == 0 -> "${today.due} to review"
+        else -> "${today.due} to review · ${today.fresh} new"
+    }
+    val spoken = buildString {
+        append("Today: ${goal.right} of ${goal.goal} right answers")
+        if (goal.streak > 0) append(", ${TriviaText.count(goal.streak, "day")} in a row")
+        append(". Next: $session")
+        today.focus?.let { append(" from ${it.name}") }
+        append(". Start")
+    }
+    Button({
+        type(ButtonType.Button)
+        classes("goa-trivia-today", "goa-plate")
+        attr("aria-label", spoken)
+        onClick { onStart() }
+    }) {
+        GoalRing(goal.right, goal.goal)
+        Span({ classes("goa-trivia-today-text") }) {
+            Span({ classes("t-section-head") }) { Text("Today") }
+            Span({ classes("t-title-medium") }) { Text(session) }
+            today.focus?.let { hero ->
+                Span({ classes("goa-trivia-heroline") }) {
+                    HeroMedallion(hero.portrait, MedallionSize.SMALL)
+                    Span({ classes("t-body-medium", "c-variant") }) { Text(hero.name) }
+                }
+            }
+        }
+        if (goal.streak > 0) StreakBadge(goal.streak)
+    }
+}
+
+/** Survival (ADR-091) as it is: three lives, and the best run on this device once there is one. */
+@Composable
+private fun SurvivalCard(best: Int) {
+    GoaCard {
+        Div({
+            classes("goa-trivia-survival")
+            attr("role", "group")
+            attr(
+                "aria-label",
+                "Survival: three lives, the cards get tougher every level" +
+                    if (best > 0) ". Best ${TriviaText.number(best)} points" else "",
+            )
+        }) {
+            Span({
+                classes("goa-trivia-lives", "big")
+                attr("aria-hidden", "true")
+            }) {
+                repeat(TriviaEngine.SURVIVAL_LIVES) { Span({ classes("goa-trivia-life", "left") }) { Icon("heart") } }
+            }
+            P({
+                classes("t-headline-small")
+                attr("aria-hidden", "true")
+            }) { Text("Three lives, tougher every level") }
+            if (best > 0) {
+                Div({
+                    classes("goa-trivia-metric")
+                    attr("aria-hidden", "true")
+                }) {
+                    Span({ classes("t-timer-small", "goa-trivia-metric-value") }) { Text(TriviaText.number(best)) }
+                    Span({ classes("t-label-large", "c-variant") }) { Text("Best") }
+                }
+            }
+        }
+    }
+}
+
+/** The Challenge as it is: the same round for everyone, ranked. */
+@Composable
+private fun ChallengeCard() {
+    GoaCard {
+        Div({ classes("goa-trivia-overall") }) {
+            P({ classes("t-headline-small") }) { Text("${TriviaChallenge.QUESTIONS} questions on every hero") }
+        }
+    }
+}
+
+/**
+ * A quiz of the player's own making folded into one row: "Custom quiz" and what is set; a tap opens the setup
+ * under it (and closes it again).
+ */
+@Composable
+private fun CustomQuizRow(state: TriviaHomeUiState.Ready, open: Boolean, onToggle: () -> Unit) {
+    val summary = quizSummary(state)
+    Button({
+        type(ButtonType.Button)
+        classes("goa-trivia-scope", "goa-plate", "goa-trivia-custom")
+        attr("aria-expanded", open.toString())
+        attr("aria-label", "Custom quiz: $summary")
+        onClick { onToggle() }
+    }) {
+        Span({ classes("goa-trivia-scope-text") }) {
+            Span({ classes("t-title-medium") }) { Text("Custom quiz") }
+            Span({ classes("t-body-small", "c-variant") }) { Text(summary) }
+        }
+        Span({ classes("goa-trivia-chevron") }) { Icon(if (open) "chevron_up" else "chevron_down", IconSize.SMALL) }
+    }
+}
+
+/** "All heroes · all numbers · all cards · 4 choices · 10 questions": the setup in one line of words. */
+private fun quizSummary(state: TriviaHomeUiState.Ready): String {
+    val setup = state.setup
+    val names = state.selectedHeroNames
+    val heroes = when {
+        names.isEmpty() -> if (state.ownedOnly) "All heroes you own" else "All heroes"
+        names.size <= 2 -> names.joinToString(", ")
+        else -> "${names.take(2).joinToString(", ")} +${names.size - 2}"
+    }
+    val numbers = if (setup.stats.size == TriviaStat.entries.size) {
+        "all numbers"
+    } else {
+        TriviaStat.entries.filter { it in setup.stats }.joinToString(", ") { TriviaText.stat(it) }
+    }
+    val cards = if (setup.groups.size == CardGroup.entries.size) {
+        "all cards"
+    } else {
+        CardGroup.entries.filter { it in setup.groups }.joinToString(", ") { TriviaText.group(it) }
+    }
+    val answers = when (setup.answerStyle) {
+        AnswerStyle.CHOICES -> "4 choices"
+        AnswerStyle.RECALL -> "recall"
+        AnswerStyle.ADAPTIVE -> "adaptive"
+    }
+    val length = if (setup.length == TriviaConfig.ENDLESS) "endless" else "${setup.length} questions"
+    return listOf(heroes, numbers, cards, answers, length).joinToString(" · ")
+}
+
+/** The custom quiz's own Start, under its setup, with the live count or why it is off. */
+@Composable
+private fun CustomStart(state: TriviaHomeUiState.Ready, onStart: () -> Unit) {
+    val note = TriviaText.startNote(state)
+    Div({ classes("goa-trivia-custom-start") }) {
+        P({
+            classes("t-numeric", "c-variant")
+            attr("aria-live", "polite")
+        }) {
+            Text(
+                "${TriviaText.count(state.selection.total, "number")} · " +
+                    "${TriviaText.number(state.selection.mastered)} learned",
+            )
+        }
+        if (note != null) {
+            P({ classes("t-body-medium", if (state.canStart) "c-variant" else "c-error") }) { Text(note) }
+        }
+        GoaButton("Start custom quiz", onStart, ButtonKind.OUTLINED, enabled = state.canStart, block = true)
     }
 }
 
@@ -264,11 +461,16 @@ private fun HomeContent(
  * leaderboard, and a note when the player isn't this device's "You" (whose learning progress this is).
  */
 @Composable
-private fun PlayingAsRow(playing: PlayingAsState, onClick: () -> Unit) {
+private fun PlayingAsRow(playing: PlayingAsState, mode: TriviaMode, onClick: () -> Unit) {
     val player = playing.player
     val name = player?.name ?: "Guest"
     val isMe = player != null && player.id == playing.me?.id
-    val subtitle = if (playing.isGuest) "Not on the leaderboard" else "Rounds go on the leaderboard"
+    val subtitle = when {
+        mode == TriviaMode.CHALLENGE && playing.isGuest -> "Choose a player: a Challenge is ranked by name"
+        mode == TriviaMode.CHALLENGE -> "Ranked on the Challenge leaderboard"
+        playing.isGuest -> "Practice only · unranked"
+        else -> "Rounds count on the Practice leaderboard"
+    }
     Button({
         type(ButtonType.Button)
         classes("goa-trivia-playing", "goa-plate")
@@ -300,17 +502,8 @@ private fun OverallCard(state: TriviaHomeUiState.Ready) {
             P({ classes("t-headline-small") }) {
                 Text("${TriviaText.number(overall.mastered)} of ${TriviaText.count(overall.total, "number")} learned")
             }
-            BodyText(
-                if (state.ownedOnly) {
-                    "Every number on the Action cards of the heroes you own."
-                } else {
-                    "Every number on every hero's Action cards."
-                },
-                "t-body-medium",
-            )
             MasteryBar(overall)
             MasteryLegend(overall)
-            BodyText("A number counts as learned after three right answers in a row.", "t-body-small")
         }
     }
 }
@@ -350,15 +543,11 @@ private fun SetupBlock(
                 Chip("Recall", setup.answerStyle == AnswerStyle.RECALL, {
                     onAction(TriviaHomeAction.SetAnswerStyle(AnswerStyle.RECALL))
                 })
+                // Four choices for a new number, recall once it is half learned.
+                Chip("Adaptive", setup.answerStyle == AnswerStyle.ADAPTIVE, {
+                    onAction(TriviaHomeAction.SetAnswerStyle(AnswerStyle.ADAPTIVE))
+                })
             }
-            BodyText(
-                if (setup.answerStyle == AnswerStyle.CHOICES) {
-                    "Pick the number from four close ones."
-                } else {
-                    "Pick from every number the stat has on any card: no hints."
-                },
-                "t-body-small",
-            )
         }
         SetupGroup("Questions") {
             ChipRow(wrap = true) {
@@ -369,7 +558,8 @@ private fun SetupBlock(
                 }
             }
         }
-        DuelsRow(state, onAction)
+        SwitchRow("Mixed questions", setup.duels) { onAction(TriviaHomeAction.SetDuels(it)) }
+        SwitchRow("Auto-next", setup.autoNext) { onAction(TriviaHomeAction.SetAutoNext(it)) }
     }
 }
 
@@ -405,29 +595,18 @@ private fun HeroScopeRow(state: TriviaHomeUiState.Ready, onChooseHeroes: () -> U
     }
 }
 
+/** A named switch of the setup: the name says what it does when on. */
 @Composable
-private fun DuelsRow(state: TriviaHomeUiState.Ready, onAction: (TriviaHomeAction) -> Unit) {
-    val enabled = state.initiativeSelected
-    val checked = enabled && state.setup.duels
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Button({
         type(ButtonType.Button)
         classes("goa-trivia-switch-row")
         attr("role", "switch")
         attr("aria-checked", checked.toString())
-        if (!enabled) disabled()
-        onClick { onAction(TriviaHomeAction.SetDuels(!checked)) }
+        onClick { onChange(!checked) }
     }) {
         Span({ classes("goa-trivia-switch-text") }) {
-            Span({ classes("t-title-small") }) { Text("Initiative duels") }
-            Span({ classes("t-body-small", "c-variant") }) {
-                Text(
-                    if (enabled) {
-                        "Now and then: which of two cards has the higher initiative?"
-                    } else {
-                        "Needs Initiative under Numbers."
-                    },
-                )
-            }
+            Span({ classes("t-title-small") }) { Text(label) }
         }
         Span({
             classes("goa-trivia-switch")
@@ -436,39 +615,19 @@ private fun DuelsRow(state: TriviaHomeUiState.Ready, onAction: (TriviaHomeAction
     }
 }
 
-/**
- * The bar pinned under the list: the live "N numbers in this quiz · M learned" line (or why Start is
- * off), Challenge and Start quiz with the Challenge's one-line explanation. Text and buttons side by
- * side on a wide window (landscape); the two buttons stack at large text.
- */
+/** The bar pinned under the list: the chosen mode's one Start, full width (capped when wide). */
 @Composable
-private fun StartBar(state: TriviaHomeUiState.Ready, onStart: () -> Unit, onChallenge: () -> Unit) {
-    val selection = state.selection
-    val note = TriviaText.startNote(state)
+private fun StartBar(mode: TriviaMode, onStart: () -> Unit) {
     Div({
         classes("goa-trivia-startbar", "goa-plate", "no-brackets")
         publishHeight("--pinned-footer")
     }) {
-        Div({ classes("goa-trivia-startbar-text") }) {
-            P({
-                classes("t-numeric", "c-variant")
-                attr("aria-live", "polite")
-            }) {
-                Text(
-                    "${TriviaText.count(selection.total, "number")} in this quiz · " +
-                        "${TriviaText.number(selection.mastered)} learned",
-                )
-            }
-            if (note != null) {
-                P({ classes("t-body-medium", if (state.canStart) "c-variant" else "c-error") }) { Text(note) }
-            }
-            P({ classes("goa-trivia-challenge-line", "in-bar", "t-body-small", "c-variant") }) {
-                Text(TriviaText.CHALLENGE_LINE)
-            }
-        }
         Div({ classes("goa-trivia-startbar-buttons") }) {
-            GoaButton("Challenge", onChallenge, ButtonKind.OUTLINED, icon = "bolt")
-            GoaButton("Start quiz", onStart, icon = "play", enabled = state.canStart)
+            when (mode) {
+                TriviaMode.PRACTICE -> GoaButton("Start practice", onStart, icon = "play")
+                TriviaMode.SURVIVAL -> GoaButton("Start survival", onStart, icon = "heart")
+                TriviaMode.CHALLENGE -> GoaButton("Start challenge", onStart, icon = "bolt")
+            }
         }
     }
 }
@@ -476,14 +635,21 @@ private fun StartBar(state: TriviaHomeUiState.Ready, onStart: () -> Unit, onChal
 @Composable
 private fun HeroProgressRow(hero: HeroProgressUi, onClick: () -> Unit) {
     val p = hero.progress
-    val canQuiz = hero.quizNumbers > 0
+    val canQuiz = p.total > 0
+    val medal = medalName(hero.medal)
     val spoken = buildString {
-        append("Quiz ${hero.name}")
+        append("Practise ${hero.name}")
         append(TriviaText.spokenUnverified(hero.verified))
         append(", ${p.mastered} of ${TriviaText.count(p.total, "number")} learned")
         if (p.learning > 0) append(", ${p.learning} learning")
-        if (!canQuiz) append(". No numbers with these settings")
+        medal?.let { append(", $it medal") }
+        if (hero.due > 0) append(", ${hero.due} to review")
     }
+    // Only what the figure and the bar can't show: numbers still being learned and those due again.
+    val detail = listOfNotNull(
+        "${TriviaText.number(p.learning)} learning".takeIf { p.learning > 0 },
+        "${TriviaText.number(hero.due)} to review".takeIf { hero.due > 0 },
+    ).joinToString(" · ")
     Button({
         type(ButtonType.Button)
         classes("goa-trivia-hero-row", "goa-plate", "no-brackets")
@@ -494,13 +660,14 @@ private fun HeroProgressRow(hero: HeroProgressUi, onClick: () -> Unit) {
         HeroMedallion(hero.portrait)
         Span({ classes("goa-trivia-hero-body") }) {
             Span({ classes("goa-trivia-hero-head") }) {
+                MedalIcon(hero.medal)
                 Span({ classes("goa-trivia-hero-name", "t-title-medium") }) { Text(hero.name) }
                 if (!hero.verified) UnverifiedBadge()
                 Span({ classes("t-numeric", "c-variant") }) { Text("${p.mastered}/${p.total}") }
             }
             MasteryBar(p, thin = true)
-            if (!canQuiz) {
-                Span({ classes("t-body-small", "c-variant") }) { Text("No numbers with these settings") }
+            if (detail.isNotEmpty()) {
+                Span({ classes("t-body-small", "c-variant") }) { Text(detail) }
             }
         }
         if (canQuiz) Icon("chevron_right", IconSize.SMALL)

@@ -8,12 +8,15 @@ import dev.quinton.goa.core.data.PlayerRepository
 import dev.quinton.goa.core.data.TriviaRoundRepository
 import dev.quinton.goa.core.data.trivia.TriviaCardUi
 import dev.quinton.goa.core.data.trivia.TriviaText
+import dev.quinton.goa.core.domain.trivia.HeroMedal
 import dev.quinton.goa.core.domain.trivia.MasterySummary
 import dev.quinton.goa.core.model.catalog.CardColor
 import dev.quinton.goa.core.model.player.Player
 import dev.quinton.goa.web.LocalServices
 import dev.quinton.goa.web.ui.AVATAR_SIZE
 import dev.quinton.goa.web.ui.GuestAvatar
+import dev.quinton.goa.web.ui.Icon
+import dev.quinton.goa.web.ui.IconSize
 import dev.quinton.goa.web.ui.PlayerAvatar
 import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -194,6 +197,54 @@ internal fun HeroLine(card: TriviaCardUi, small: Boolean = false) {
         Span({ classes("t-title-small", "c-variant") }) { Text(card.heroName) }
         if (!card.heroVerified) UnverifiedBadge()
     }
+}
+
+/**
+ * The day's goal as a ring filled by the share reached, the right answers so far (or a tick once met) in the middle.
+ * Decorative: callers say it in words.
+ */
+@Composable
+internal fun GoalRing(right: Int, goal: Int) {
+    val share = if (goal <= 0) 0.0 else (right.toDouble() / goal).coerceIn(0.0, 1.0)
+    Span({
+        classes("goa-trivia-ring")
+        if (right >= goal) classes("met")
+        attr("aria-hidden", "true")
+        style { property("--share", "${share * 100}%") }
+    }) {
+        if (right >= goal) Icon("check") else Span({ classes("t-numeric") }) { Text("$right") }
+    }
+}
+
+/** The run of days the goal was met: a flame and the count. Decorative: callers say it in words. */
+@Composable
+internal fun StreakBadge(days: Int) {
+    Span({
+        classes("goa-trivia-streak")
+        attr("aria-hidden", "true")
+    }) {
+        Icon("flame", IconSize.SMALL)
+        Span({ classes("t-numeric") }) { Text("$days") }
+    }
+}
+
+/** "bronze", "silver", "gold", or null without a medal. */
+internal fun medalName(medal: HeroMedal): String? = when (medal) {
+    HeroMedal.NONE -> null
+    HeroMedal.BRONZE -> "bronze"
+    HeroMedal.SILVER -> "silver"
+    HeroMedal.GOLD -> "gold"
+}
+
+/** A hero's medal: bronze from a quarter of the deck learned, silver from 60%, gold when all is. Decorative. */
+@Composable
+internal fun MedalIcon(medal: HeroMedal) {
+    val name = medalName(medal) ?: return
+    Span({
+        classes("goa-trivia-medal", name)
+        attr("aria-hidden", "true")
+        attr("title", "${name.replaceFirstChar { it.uppercase() }} medal")
+    }) { Icon("medal", IconSize.SMALL) }
 }
 
 private const val GRACE_MS = 10_000

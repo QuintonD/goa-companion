@@ -6,6 +6,7 @@ import dev.quinton.goa.core.data.trivia.TriviaJson
 import dev.quinton.goa.core.domain.trivia.FactProgress
 import dev.quinton.goa.core.domain.trivia.TriviaConfig
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.web.storage.KeyValueStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Card-trivia progress on this device (ADR-028), the web's `DataStoreTriviaProgressRepository`:
- * three IndexedDB values under `trivia/` in the shared stored format ([TriviaJson], the phone's), so
+ * four IndexedDB values under `trivia/` in the shared stored format ([TriviaJson], the phone's), so
  * the documents read the same on both. Never synced. Reading never fails: an unreadable document is
  * "no progress yet" / "no last setup", one unreadable entry only loses that entry.
  *
@@ -35,6 +36,7 @@ class WebTriviaProgressRepository(
     private val progressJson = MutableStateFlow<String?>(null)
     private val configJson = MutableStateFlow<String?>(null)
     private val playingAsValue = MutableStateFlow<String?>(null)
+    private val statsJson = MutableStateFlow<String?>(null)
 
     override val progress: Flow<Map<String, FactProgress>> =
         stored(progressJson).distinctUntilChanged().map(TriviaJson::decodeProgress)
@@ -54,6 +56,12 @@ class WebTriviaProgressRepository(
     override suspend fun saveConfig(config: TriviaConfig) = edit(CONFIG, configJson) { TriviaJson.encodeConfig(config) }
 
     override suspend fun setPlayingAs(playerIdOrGuest: String) = edit(PLAYING_AS, playingAsValue) { playerIdOrGuest }
+
+    override val stats: Flow<TriviaStats> = stored(statsJson).distinctUntilChanged().map(TriviaJson::decodeStats)
+
+    override suspend fun updateStats(transform: (TriviaStats) -> TriviaStats) = edit(STATS, statsJson) { stored ->
+        TriviaJson.encodeStats(transform(TriviaJson.decodeStats(stored)))
+    }
 
     override suspend fun reset(heroIds: Set<String>?) {
         if (heroIds == null) {
@@ -84,6 +92,7 @@ class WebTriviaProgressRepository(
         progressJson.value = store.get(PROGRESS)
         configJson.value = store.get(CONFIG)
         playingAsValue.value = store.get(PLAYING_AS)
+        statsJson.value = store.get(STATS)
         loaded = true
     }
 
@@ -100,5 +109,6 @@ class WebTriviaProgressRepository(
         const val PROGRESS = "trivia/progress"
         const val CONFIG = "trivia/config"
         const val PLAYING_AS = "trivia/playingAs"
+        const val STATS = "trivia/stats"
     }
 }
