@@ -1,6 +1,11 @@
 package dev.quinton.goa.feature.trivia.quiz
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,15 +16,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -30,18 +42,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.quinton.goa.core.data.trivia.QuizMode
 import dev.quinton.goa.core.data.trivia.QuizQuestionUi
+import dev.quinton.goa.core.data.trivia.QuizTimerUi
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
+import dev.quinton.goa.core.data.trivia.TriviaText
 import dev.quinton.goa.core.designsystem.component.BannerTextButton
 import dev.quinton.goa.core.designsystem.component.ConfirmDialog
 import dev.quinton.goa.core.designsystem.component.EmptyState
@@ -50,10 +71,12 @@ import dev.quinton.goa.core.designsystem.component.GoaOutlinedButton
 import dev.quinton.goa.core.designsystem.component.GoaPlateTheme
 import dev.quinton.goa.core.designsystem.component.GoaProgressBar
 import dev.quinton.goa.core.designsystem.component.GoaScreen
+import dev.quinton.goa.core.designsystem.component.scaledIconSize
 import dev.quinton.goa.core.designsystem.component.slatePlate
 import dev.quinton.goa.core.designsystem.theme.GoaTextStyles
 import dev.quinton.goa.core.designsystem.theme.Spacing
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
+import dev.quinton.goa.core.domain.trivia.TriviaEngine
 
 /**
  * A quiz round: one question at a time, then the round's summary. End (top bar) shows the summary
@@ -75,6 +98,8 @@ fun TriviaQuizScreen(
     onLeaderboard: () -> Unit = {},
     /** The screen came into view (true) or left it (false): answer time pauses meanwhile. */
     onVisibleChange: (Boolean) -> Unit = {},
+    /** A screen reader is on (true) or off: with one, nothing moves on by itself and Survival's clock rests. */
+    onScreenReader: (Boolean) -> Unit = {},
 ) {
     val playing = state as? TriviaQuizUiState.Playing
     var confirmLeave by rememberSaveable { mutableStateOf(initialConfirmLeave) }
@@ -85,10 +110,12 @@ fun TriviaQuizScreen(
         onVisibleChange(true)
         onPauseOrDispose { onVisibleChange(false) }
     }
+    ScreenReaderEffect(onScreenReader)
     GoaScreen(
         title = when {
             state is TriviaQuizUiState.Summary -> "Round over"
             playing?.challenge == true -> "Challenge"
+            playing?.mode == QuizMode.SURVIVAL -> "Survival"
             else -> "Card trivia"
         },
         onBack = back,
@@ -193,7 +220,8 @@ private fun QuizPlaying(state: TriviaQuizUiState.Playing, onAnswer: (TriviaAnswe
                         .padding(horizontal = Spacing.screen)
                         .padding(top = Spacing.md, bottom = Spacing.sm),
                 )
-                if (state.question is QuizQuestionUi.Number) {
+                // A question about one card leads with its painting; one that offers cards is all answers.
+                if (state.question is QuizQuestionUi.Number || state.question is QuizQuestionUi.WhoseCard) {
                     NumberQuestion(state, onAnswer, Modifier.weight(1f))
                 } else {
                     DuelQuestion(state, onAnswer, Modifier.weight(1f))
@@ -216,7 +244,7 @@ private fun NumberQuestion(
     onAnswer: (TriviaAnswer) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val question = state.question as QuizQuestionUi.Number
+    val question = state.question
     val scroll = rememberScrollState()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
@@ -253,7 +281,10 @@ private fun NumberQuestion(
     }
 }
 
-/** A duel upright: the question, the two cards to tap, and once answered the verdict with both scans under them. */
+/**
+ * A duel or a which-card question upright: the question, the cards to tap, and once answered the verdict with the
+ * scans under them.
+ */
 @Composable
 private fun DuelQuestion(
     state: TriviaQuizUiState.Playing,
@@ -313,46 +344,191 @@ private fun AnswerHaptics(state: TriviaQuizUiState.Playing) {
     }
 }
 
+/**
+ * Tells the round whether a screen reader is exploring by touch: then nothing moves on by itself and Survival's
+ * clock rests, so every answer can be heard out.
+ */
+@Composable
+private fun ScreenReaderEffect(onScreenReader: (Boolean) -> Unit) {
+    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java) ?: return
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { onScreenReader(it) }
+        onScreenReader(manager.isTouchExplorationEnabled)
+        manager.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+}
+
+/**
+ * Where the round is, pinned: the question's number (or Survival's lives and level) on the left, the points with the
+ * combo on the right, a Challenge's right answers instead; under them the round's progress, or Survival's clock.
+ */
 @Composable
 private fun QuizHeader(state: TriviaQuizUiState.Playing, modifier: Modifier = Modifier) {
     val length = state.length
-    Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (length != null) "Question ${state.number} of $length" else "Question ${state.number}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                buildString {
-                    append("${state.correctCount} right")
-                    if (state.streak >= 2) append(" · ${state.streak} in a row")
-                },
-                style = GoaTextStyles.numeric,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    val lives = state.lives
+    val spoken = buildString {
+        if (lives != null) {
+            append("Level ${state.level ?: 1}, ${TriviaText.count(lives, "life", "lives")} left, ")
         }
-        Text(
-            playingAsLine(state.playerName),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (length != null) {
-            Spacer(Modifier.height(Spacing.sm))
-            val done = state.number - if (state.answered) 0 else 1
-            GoaProgressBar(
-                { done.toFloat() / length },
-                Modifier.fillMaxWidth().semantics { contentDescription = "$done of $length answered" },
+        append(if (length != null) "question ${state.number} of $length" else "question ${state.number}")
+        if (state.showsScore) {
+            append(", ${TriviaText.count(state.score, "point")}")
+            if (state.combo > 1) append(", combo times ${state.combo}")
+        } else {
+            append(", ${state.correctCount} right")
+        }
+        state.playerName?.let { append(", as $it") }
+    }
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (lives != null) {
+                Lives(lives)
+                Spacer(Modifier.width(Spacing.md))
+                Text(
+                    "Level ${state.level ?: 1}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    if (length != null) "${state.number} / $length" else "${state.number}",
+                    style = GoaTextStyles.numeric.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                state.playerName?.let {
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (state.showsScore) {
+                ScoreReadout(state)
+            } else {
+                Text(
+                    "${state.correctCount} right",
+                    style = GoaTextStyles.numeric,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        val timer = state.timer
+        when {
+            timer != null -> TimerBar(timer, state.number)
+
+            // Survival's clock stopped by the answer: its track stays, so nothing under it moves.
+            lives != null -> GoaProgressBar({ 0f }, Modifier.fillMaxWidth().clearAndSetSemantics {})
+
+            length != null -> {
+                val done = state.number - if (state.answered) 0 else 1
+                GoaProgressBar(
+                    { done.toFloat() / length },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "$done of $length answered" },
+                )
+            }
+        }
+    }
+}
+
+/** Survival's lives: a heart each, the lost ones hollow. */
+@Composable
+private fun Lives(lives: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        repeat(TriviaEngine.SURVIVAL_LIVES) { i ->
+            val left = i < lives
+            Icon(
+                if (left) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.run { if (left) error else onSurfaceVariant },
+                modifier = Modifier.size(scaledIconSize(22.dp, 1.4f)),
             )
         }
     }
+}
+
+/**
+ * The points: what the answer just given earned ("+200", while it is on screen), the combo once it is past 1, and
+ * the round's total.
+ */
+@Composable
+private fun ScoreReadout(state: TriviaQuizUiState.Playing) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (state.answered && state.points > 0) {
+            Text(
+                "+${TriviaText.number(state.points)}",
+                style = GoaTextStyles.numeric.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(Spacing.sm))
+        }
+        if (state.combo > 1) {
+            Text(
+                "\u00D7${state.combo}",
+                style = GoaTextStyles.numeric.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = Spacing.sm, vertical = 2.dp),
+            )
+            Spacer(Modifier.width(Spacing.sm))
+        }
+        Text(
+            TriviaText.number(state.score),
+            style = GoaTextStyles.numeric.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Survival's clock: a bar that empties over what is left of the question's time, from where the round says it
+ * stands; still while the round holds it (the screen out of view).
+ */
+@Composable
+private fun TimerBar(timer: QuizTimerUi, question: Int) {
+    val start = if (timer.limitMillis <= 0) 0f else timer.leftMillis.toFloat() / timer.limitMillis
+    val left = remember(question) { Animatable(start) }
+    LaunchedEffect(question, timer) {
+        left.snapTo(start)
+        if (timer.running) left.animateTo(0f, tween(timer.leftMillis.toInt().coerceAtLeast(0), easing = LinearEasing))
+    }
+    GoaProgressBar(
+        { left.value },
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Time left" },
+    )
 }
 
 @Composable
 private fun NextBar(state: TriviaQuizUiState.Playing, onNext: () -> Unit) {
     GoaPlateTheme {
         Column(Modifier.slatePlate(RectangleShape, brackets = false)) {
+            // A right answer moves on by itself: the hairline fills while it waits. Its room is always there.
+            val auto = state.autoNextMillis
+            if (auto != null) {
+                val wait = remember(state.number) { Animatable(0f) }
+                LaunchedEffect(state.number) { wait.animateTo(1f, tween(auto.toInt(), easing = LinearEasing)) }
+                GoaProgressBar({ wait.value }, Modifier.fillMaxWidth().height(AUTO_NEXT_BAR).clearAndSetSemantics {})
+            } else {
+                Spacer(Modifier.height(AUTO_NEXT_BAR))
+            }
             // Always in its slot, so the answers above never move: off, and saying what it waits for, until answered.
             GoaButton(
                 onClick = onNext,
@@ -374,3 +550,5 @@ private fun NextBar(state: TriviaQuizUiState.Playing, onNext: () -> Unit) {
         }
     }
 }
+
+private val AUTO_NEXT_BAR = 3.dp

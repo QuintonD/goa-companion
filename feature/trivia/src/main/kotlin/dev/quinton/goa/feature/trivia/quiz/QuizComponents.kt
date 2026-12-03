@@ -4,10 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -64,12 +68,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.quinton.goa.core.data.trivia.CardStatUi
 import dev.quinton.goa.core.data.trivia.QuizQuestionUi
 import dev.quinton.goa.core.data.trivia.TriviaCardUi
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
@@ -82,6 +88,7 @@ import dev.quinton.goa.core.designsystem.component.GoaPlateTheme
 import dev.quinton.goa.core.designsystem.component.HeroPortrait
 import dev.quinton.goa.core.designsystem.component.LARGE_FONT_SCALE
 import dev.quinton.goa.core.designsystem.component.PlateColor
+import dev.quinton.goa.core.designsystem.component.StatIcon
 import dev.quinton.goa.core.designsystem.component.TitlePlate
 import dev.quinton.goa.core.designsystem.component.UnverifiedBadge
 import dev.quinton.goa.core.designsystem.component.assetUrl
@@ -93,6 +100,8 @@ import dev.quinton.goa.core.designsystem.theme.GoaTheme
 import dev.quinton.goa.core.designsystem.theme.Spacing
 import dev.quinton.goa.core.domain.trivia.DuelPick
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
+import dev.quinton.goa.core.domain.trivia.TriviaStat
+import dev.quinton.goa.core.model.catalog.Stat
 import dev.quinton.goa.feature.trivia.ui.CardKindLine
 import dev.quinton.goa.feature.trivia.ui.HeroLine
 import dev.quinton.goa.feature.trivia.ui.spokenCard
@@ -116,54 +125,111 @@ internal fun QuestionPanel(
     onArtHeight: (Int) -> Unit = {},
 ) {
     when (question) {
-        is QuizQuestionUi.Number -> GoaPlate(modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ColourRibbon(
-                        PlateColor.of(question.card.color),
-                        Modifier.size(width = scaledIconSize(16.dp), height = scaledIconSize(34.dp)),
-                    )
-                    Spacer(Modifier.width(Spacing.md))
-                    Column(Modifier.weight(1f)) {
-                        CardTitle(
-                            question.card.name,
-                            size = CardTitleSize.Title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        CardKindLine(question.card)
-                    }
-                }
-                Spacer(Modifier.height(Spacing.xs))
-                HeroLine(question.card, portraitSize = 24.dp)
-            }
-            if (artHeight > 0.dp) {
-                Spacer(Modifier.height(Spacing.md))
-                CardArt(
-                    question.card,
-                    Modifier.fillMaxWidth().heightIn(max = artHeight).onSizeChanged { onArtHeight(it.height) },
-                )
-            } else {
-                SideEffect { onArtHeight(0) }
-            }
-            Spacer(Modifier.height(Spacing.md))
-            val asked = "What is its ${TriviaText.stat(question.stat)}?"
-            TitlePlate(
-                asked,
-                style = QuestionPlateStyle,
-                heading = false,
-                maxLines = 2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {
-                        heading()
-                        contentDescription = asked
-                    },
-            )
-        }
+        is QuizQuestionUi.Number -> CardQuestion(
+            question.card,
+            asked = "What is its ${TriviaText.stat(question.stat)}?",
+            showHero = true,
+            modifier = modifier,
+            artHeight = artHeight,
+            onArtHeight = onArtHeight,
+        )
+
+        // Whose it is is the question: the hero line would give it away.
+        is QuizQuestionUi.WhoseCard -> CardQuestion(
+            question.card,
+            asked = "Whose card is this?",
+            showHero = false,
+            modifier = modifier,
+            artHeight = artHeight,
+            onArtHeight = onArtHeight,
+        )
 
         is QuizQuestionUi.Duel -> Column(modifier.fillMaxWidth()) {
             TitlePlate("Which has the higher initiative?", Modifier.fillMaxWidth(), maxLines = 3)
         }
+
+        is QuizQuestionUi.WhichCard -> Column(modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HeroPortrait(
+                    heroId = question.hero.heroId,
+                    portrait = question.hero.portrait,
+                    contentDescription = null,
+                    modifier = Modifier.size(scaledIconSize(28.dp, maxScale = 1.5f)),
+                    shape = CircleShape,
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    question.hero.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(Modifier.height(Spacing.sm))
+            TitlePlate(whichCardAsk(question), Modifier.fillMaxWidth(), maxLines = 3)
+        }
+    }
+}
+
+/** "Which card is initiative 8?" / "Which card has Attack 4+?" */
+internal fun whichCardAsk(q: QuizQuestionUi.WhichCard): String {
+    val value = TriviaText.value(q.value, q.plus)
+    return if (q.stat == TriviaStat.INITIATIVE) {
+        "Which card is initiative $value?"
+    } else {
+        "Which card has ${TriviaText.stat(q.stat)} $value?"
+    }
+}
+
+/**
+ * A question about one card: its name large beside its colour's ribbon, its kind, whose it is ([showHero]), its
+ * painting when there is room, and the question on the title plate.
+ */
+@Composable
+private fun CardQuestion(
+    card: TriviaCardUi,
+    asked: String,
+    showHero: Boolean,
+    modifier: Modifier,
+    artHeight: Dp,
+    onArtHeight: (Int) -> Unit,
+) {
+    GoaPlate(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ColourRibbon(
+                    PlateColor.of(card.color),
+                    Modifier.size(width = scaledIconSize(16.dp), height = scaledIconSize(34.dp)),
+                )
+                Spacer(Modifier.width(Spacing.md))
+                Column(Modifier.weight(1f)) {
+                    CardTitle(card.name, size = CardTitleSize.Title, color = MaterialTheme.colorScheme.onSurface)
+                    CardKindLine(card)
+                }
+            }
+            if (showHero) {
+                Spacer(Modifier.height(Spacing.xs))
+                HeroLine(card, portraitSize = 24.dp)
+            }
+        }
+        if (artHeight > 0.dp) {
+            Spacer(Modifier.height(Spacing.md))
+            CardArt(card, Modifier.fillMaxWidth().heightIn(max = artHeight).onSizeChanged { onArtHeight(it.height) })
+        } else {
+            SideEffect { onArtHeight(0) }
+        }
+        Spacer(Modifier.height(Spacing.md))
+        TitlePlate(
+            asked,
+            style = QuestionPlateStyle,
+            heading = false,
+            maxLines = 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    heading()
+                    contentDescription = asked
+                },
+        )
     }
 }
 
@@ -246,6 +312,88 @@ internal fun AnswerArea(state: TriviaQuizUiState.Playing, onAnswer: (TriviaAnswe
     when (val q = state.question) {
         is QuizQuestionUi.Number -> NumberChoices(q, state.answer as? TriviaAnswer.Number, onAnswer)
         is QuizQuestionUi.Duel -> DuelChoices(q, state.answer as? TriviaAnswer.Duel, onAnswer)
+        is QuizQuestionUi.WhichCard -> CardChoices(q, state.answer, onAnswer)
+        is QuizQuestionUi.WhoseCard -> HeroChoices(q, state.answer, onAnswer)
+    }
+}
+
+/** Four of the hero's cards two by two (stacked at large text); once answered each shows its number. */
+@Composable
+private fun CardChoices(q: QuizQuestionUi.WhichCard, answer: TriviaAnswer?, onAnswer: (TriviaAnswer) -> Unit) {
+    val picked = (answer as? TriviaAnswer.Card)?.cardId
+    val stacked = LocalDensity.current.fontScale > LARGE_FONT_SCALE
+    val columns = if (stacked) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        q.options.chunked(columns).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                row.forEach { option ->
+                    val mark = when {
+                        answer == null -> Mark.OPEN
+                        option.card.cardId == q.rightCardId -> Mark.RIGHT
+                        option.card.cardId == picked -> Mark.WRONG
+                        else -> Mark.OTHER
+                    }
+                    DuelTile(
+                        option.card,
+                        revealed = if (answer ==
+                            null
+                        ) {
+                            null
+                        } else {
+                            "${TriviaText.stat(q.stat)} ${TriviaText.value(option.value, option.plus)}"
+                        },
+                        mark = mark,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        showHero = false,
+                        minHeight = CARD_TILE,
+                    ) { onAnswer(TriviaAnswer.Card(option.card.cardId)) }
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Four heroes two by two, each with their portrait. */
+@Composable
+private fun HeroChoices(q: QuizQuestionUi.WhoseCard, answer: TriviaAnswer?, onAnswer: (TriviaAnswer) -> Unit) {
+    val picked = (answer as? TriviaAnswer.Hero)?.heroId
+    val stacked = LocalDensity.current.fontScale > LARGE_FONT_SCALE
+    val columns = if (stacked) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        q.heroes.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                row.forEach { hero ->
+                    val mark = when {
+                        answer == null -> Mark.OPEN
+                        hero.heroId == q.rightHeroId -> Mark.RIGHT
+                        hero.heroId == picked -> Mark.WRONG
+                        else -> Mark.OTHER
+                    }
+                    ChoiceButton(
+                        text = hero.name,
+                        spoken = hero.name + TriviaText.spokenUnverified(hero.verified),
+                        mark = mark,
+                        minHeight = HERO_TILE,
+                        onClick = { onAnswer(TriviaAnswer.Hero(hero.heroId)) },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        cornerMark = true,
+                        leading = {
+                            HeroPortrait(
+                                heroId = hero.heroId,
+                                portrait = hero.portrait,
+                                contentDescription = null,
+                                modifier = Modifier.size(scaledIconSize(32.dp, maxScale = 1.5f)),
+                                shape = CircleShape,
+                            )
+                            Spacer(Modifier.width(Spacing.sm))
+                        },
+                    )
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
@@ -321,6 +469,7 @@ private fun ChoiceButton(
     modifier: Modifier = Modifier,
     style: TextStyle = GoaTextStyles.timerDigitsSmall,
     cornerMark: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     GoaPlateTheme {
         val colors = markColors(mark)
@@ -343,7 +492,15 @@ private fun ChoiceButton(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!cornerMark) MarkIcon(mark)
-                    Text(text, style = style, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+                    leading?.invoke()
+                    Text(
+                        text,
+                        style = style,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
                 }
                 if (cornerMark) {
                     MarkBadge(mark, Modifier.align(Alignment.TopEnd).padding(top = BADGE_INSET, end = BADGE_INSET))
@@ -384,12 +541,12 @@ private fun DuelChoices(q: QuizQuestionUi.Duel, answer: TriviaAnswer.Duel?, onAn
     }
     val stacked = LocalDensity.current.fontScale > LARGE_FONT_SCALE
     val first: @Composable (Modifier) -> Unit = { m ->
-        DuelTile(q.first, q.firstValue, revealed = answer != null, mark(DuelPick.FIRST), m) {
+        DuelTile(q.first, initiative(q.firstValue, answer), mark(DuelPick.FIRST), m) {
             onAnswer(TriviaAnswer.Duel(DuelPick.FIRST))
         }
     }
     val second: @Composable (Modifier) -> Unit = { m ->
-        DuelTile(q.second, q.secondValue, revealed = answer != null, mark(DuelPick.SECOND), m) {
+        DuelTile(q.second, initiative(q.secondValue, answer), mark(DuelPick.SECOND), m) {
             onAnswer(TriviaAnswer.Duel(DuelPick.SECOND))
         }
     }
@@ -415,20 +572,24 @@ private fun DuelChoices(q: QuizQuestionUi.Duel, answer: TriviaAnswer.Duel?, onAn
     }
 }
 
+private fun initiative(value: Int, answer: TriviaAnswer?): String? = if (answer == null) null else "Initiative $value"
+
+/** A card to tap: whose it is ([showHero]), its name and kind, and once answered [revealed] ("Initiative 8"). */
 @Composable
 private fun DuelTile(
     card: TriviaCardUi,
-    value: Int,
-    revealed: Boolean,
+    revealed: String?,
     mark: Mark,
     modifier: Modifier,
+    showHero: Boolean = true,
+    minHeight: Dp = DUEL_TILE,
     onClick: () -> Unit,
 ) {
     GoaPlateTheme {
         val colors = markColors(mark)
         val spoken = buildString {
-            append(spokenCard(card))
-            if (revealed) append(", initiative $value")
+            append(if (showHero) spokenCard(card) else card.name)
+            if (revealed != null) append(", $revealed")
         }
         Surface(
             onClick = onClick,
@@ -439,12 +600,14 @@ private fun DuelTile(
             border = BorderStroke(if (mark == Mark.RIGHT || mark == Mark.WRONG) 2.dp else 1.dp, colors.border),
             modifier = modifier
                 .slatePlate(MaterialTheme.shapes.medium, brackets = false)
-                .heightIn(min = 140.dp)
+                .heightIn(min = minHeight)
                 .semantics { contentDescription = withMark(spoken, mark) },
         ) {
             Column(Modifier.padding(Spacing.md).clearAndSetSemantics {}) {
-                HeroLine(card, portraitSize = 28.dp)
-                Spacer(Modifier.height(Spacing.sm))
+                if (showHero) {
+                    HeroLine(card, portraitSize = 28.dp)
+                    Spacer(Modifier.height(Spacing.sm))
+                }
                 CardTitle(
                     card.name,
                     size = CardTitleSize.Large,
@@ -453,12 +616,12 @@ private fun DuelTile(
                 )
                 Spacer(Modifier.height(Spacing.xs))
                 CardKindLine(card, showPrimary = false)
-                if (revealed) {
+                if (revealed != null) {
                     Spacer(Modifier.height(Spacing.md))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         MarkIcon(mark)
                         Text(
-                            "Initiative $value",
+                            revealed,
                             style = GoaTextStyles.numeric.copy(
                                 fontSize = MaterialTheme.typography.titleMedium.fontSize,
                             ),
@@ -489,15 +652,23 @@ internal fun Reveal(
     imageMaxHeight: Dp = Dp.Infinity,
 ) {
     var loaded by remember(state.number) { mutableIntStateOf(0) }
+    // A right answer that moves on by itself shows the verdict and the card's numbers only: no scan to scroll to.
+    val quick = state.autoNextMillis != null
+    val single = when (val q = state.question) {
+        is QuizQuestionUi.Number -> q.card
+        is QuizQuestionUi.WhoseCard -> q.card
+        is QuizQuestionUi.WhichCard -> q.options.firstOrNull { it.card.cardId == q.rightCardId }?.card
+        is QuizQuestionUi.Duel -> null
+    }
     val scans = when (val q = state.question) {
-        is QuizQuestionUi.Number -> listOfNotNull(q.card.image).size
         is QuizQuestionUi.Duel -> listOfNotNull(q.first.image, q.second.image).size
+        else -> listOfNotNull(single?.image).size
     }
     // On the answer and again once every scan has loaded (the list grows), always to the list's end:
     // an absolute target, so where it lands never depends on which scan loaded first or when.
     val allLoaded = loaded >= scans
     LaunchedEffect(state.number, state.answered, allLoaded) {
-        if (!state.answered) return@LaunchedEffect
+        if (!state.answered || quick) return@LaunchedEffect
         withFrameNanos {}
         if (!scroll.isScrollInProgress) scroll.animateScrollTo(scroll.maxValue)
     }
@@ -505,14 +676,25 @@ internal fun Reveal(
         if (state.answered) Spacer(Modifier.height(Spacing.lg))
         FeedbackLine(state.feedback, state.correct)
         if (!state.answered) return@Column
+        if (state.levelUp) {
+            Spacer(Modifier.height(Spacing.sm))
+            LevelUpLine(state.level ?: 1)
+        }
+        if (state.reveal.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.md))
+            CardNumbers(state.reveal)
+        }
+        if (quick) return@Column
         val onLoaded: () -> Unit = { loaded += 1 }
         // Width- or height-bound, whichever is tighter: the scan keeps its own ratio.
         val bounds = Modifier.widthIn(max = 300.dp).heightIn(max = imageMaxHeight)
         when (val q = state.question) {
-            is QuizQuestionUi.Number -> q.card.image?.let {
-                Spacer(Modifier.height(Spacing.lg))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CardImage(q.card, bounds, onLoaded)
+            is QuizQuestionUi.Number, is QuizQuestionUi.WhoseCard, is QuizQuestionUi.WhichCard -> single?.let { card ->
+                if (card.image != null) {
+                    Spacer(Modifier.height(Spacing.lg))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CardImage(card, bounds, onLoaded)
+                    }
                 }
             }
 
@@ -528,6 +710,76 @@ internal fun Reveal(
             }
         }
         Spacer(Modifier.height(Spacing.sm))
+    }
+}
+
+/**
+ * Every number the card prints, its stat's icon over each, the one asked ringed: the learn moment, so a miss leaves
+ * the whole card in mind, not one figure.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardNumbers(numbers: List<CardStatUi>) {
+    val spoken = numbers.joinToString(", ") {
+        "${TriviaText.stat(it.stat)} ${TriviaText.spokenValue(it.value, it.plus)}"
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "On the card: $spoken" },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        numbers.forEach { n ->
+            val ring = if (n.asked) MaterialTheme.colorScheme.primary else GoaTheme.colors.engravedBorder
+            Column(
+                Modifier
+                    .widthIn(min = NUMBER_CHIP)
+                    .border(BorderStroke(if (n.asked) 2.dp else 1.dp, ring), MaterialTheme.shapes.small)
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                StatIcon(n.stat.toStat(), 18.dp)
+                Text(
+                    TriviaText.value(n.value, n.plus),
+                    style = GoaTextStyles.numeric.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private fun TriviaStat.toStat(): Stat = when (this) {
+    TriviaStat.INITIATIVE -> Stat.INITIATIVE
+    TriviaStat.ATTACK -> Stat.ATTACK
+    TriviaStat.DEFENSE -> Stat.DEFENSE
+    TriviaStat.MOVEMENT -> Stat.MOVEMENT
+    TriviaStat.RANGE -> Stat.RANGE
+    TriviaStat.RADIUS -> Stat.RADIUS
+}
+
+/** "Level 3" with a rising arrow, when the answer just given cleared a Survival level. */
+@Composable
+private fun LevelUpLine(level: Int) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.TrendingUp,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(scaledIconSize(18.dp)),
+        )
+        Spacer(Modifier.width(Spacing.xs))
+        Text(
+            "Level $level",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }
 
@@ -648,6 +900,14 @@ private val MIN_CELL = 64.dp
 /** A number button's height: four choices two by two; recall's many choices a row of up to five. */
 private val CHOICE_TILE = 88.dp
 private val RECALL_TILE = 64.dp
+
+/** A hero to pick, and a card to pick (shorter than a duel's: it has no hero line). */
+private val HERO_TILE = 64.dp
+private val CARD_TILE = 96.dp
+private val DUEL_TILE = 140.dp
+
+/** The narrowest of the card's numbers after an answer. */
+private val NUMBER_CHIP = 52.dp
 
 /** The corner mark: a disc this size, this far in from the button's corner. */
 private val BADGE_SIZE = 16.dp

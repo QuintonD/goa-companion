@@ -10,6 +10,7 @@ import dev.quinton.goa.core.data.TriviaRoundRepository
 import dev.quinton.goa.core.data.trivia.QuizQuestionUi
 import dev.quinton.goa.core.data.trivia.TriviaHomeAction
 import dev.quinton.goa.core.data.trivia.TriviaHomeUiState
+import dev.quinton.goa.core.data.trivia.TriviaQuizRequest
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
 import dev.quinton.goa.core.data.trivia.TriviaText
 import dev.quinton.goa.core.domain.trivia.AnswerStyle
@@ -31,6 +32,8 @@ import dev.quinton.goa.core.testing.FakeSettingsRepository
 import dev.quinton.goa.core.testing.FakeTriviaProgressRepository
 import dev.quinton.goa.core.testing.FakeTriviaRoundRepository
 import dev.quinton.goa.core.testing.TestCatalog
+import dev.quinton.goa.core.testing.rightAnswer
+import dev.quinton.goa.core.testing.wrongAnswer
 import dev.quinton.goa.feature.trivia.home.TriviaHomeViewModel
 import dev.quinton.goa.feature.trivia.home.startNote
 import dev.quinton.goa.feature.trivia.quiz.TriviaQuizViewModel
@@ -97,6 +100,8 @@ class TriviaViewModelsTest {
         ticker = { tick },
         newId = { "round-${++ids}" },
         computeDispatcher = Dispatchers.Main,
+        autoNextMillis = 0,
+        timed = false,
     )
 
     private fun facts(heroId: String) = TriviaFacts.of(catalog.hero(heroId)!!)
@@ -301,17 +306,20 @@ class TriviaViewModelsTest {
     }
 
     @Test
-    fun `tapping a hero quizzes it alone with the current settings and keeps the setup's heroes`() = runTest {
+    fun `tapping a hero starts a planned session on that hero alone and leaves the custom setup as it was`() = runTest {
         val vm = home()
         vm.uiState.test {
             ready()
             vm.onAction(TriviaHomeAction.ToggleStat(TriviaStat.DEFENSE))
             expectMostRecentItem()
+            val saved = progress.configState.value
             val route = vm.startHero("test-hero-5")!!
+            assertThat(route.mode).isEqualTo(TriviaQuizRequest.MODE_TODAY)
             val config = TriviaText.decode(route.config)
             assertThat(config.heroIds).containsExactly("test-hero-5")
-            assertThat(config.stats).doesNotContain(TriviaStat.DEFENSE)
-            assertThat(progress.configState.value!!.heroIds).isEmpty()
+            // The session asks the hero's whole deck, whatever the custom quiz leaves out.
+            assertThat(config.stats).contains(TriviaStat.DEFENSE)
+            assertThat(progress.configState.value).isEqualTo(saved)
         }
     }
 
@@ -332,18 +340,9 @@ class TriviaViewModelsTest {
 
     private fun TriviaQuizViewModel.playing() = uiState.value as TriviaQuizUiState.Playing
 
-    private fun rightAnswer(state: TriviaQuizUiState.Playing): TriviaAnswer = when (val q = state.question) {
-        is QuizQuestionUi.Number -> TriviaAnswer.Number(q.value)
-        is QuizQuestionUi.Duel -> TriviaAnswer.Duel(q.right)
-    }
+    private fun rightAnswer(state: TriviaQuizUiState.Playing): TriviaAnswer = state.question.rightAnswer()
 
-    private fun wrongAnswer(state: TriviaQuizUiState.Playing): TriviaAnswer = when (val q = state.question) {
-        is QuizQuestionUi.Number -> TriviaAnswer.Number(q.choices.firstOrNull { it != q.value } ?: (q.value + 1))
-
-        is QuizQuestionUi.Duel -> TriviaAnswer.Duel(
-            dev.quinton.goa.core.domain.trivia.DuelPick.entries.first { it != q.right },
-        )
-    }
+    private fun wrongAnswer(state: TriviaQuizUiState.Playing): TriviaAnswer = state.question.wrongAnswer()
 
     @Test
     fun `the pool comes from the config's heroes, numbers and cards`() = runTest {
@@ -454,7 +453,9 @@ class TriviaViewModelsTest {
             assertThat(summary.learned).isEqualTo(1)
             assertThat(progress.state.value.getValue(known.key).box).isEqualTo(TriviaMastery.MASTERED_BOX)
             assertThat(progress.state.value.getValue(known.key).seen).isEqualTo(5)
-            assertThat(summary.misses).hasSize(5)
+            // The same number missed five times is one row, marked ×5.
+            assertThat(summary.misses).hasSize(1)
+            assertThat(summary.misses.single().times).isEqualTo(5)
             assertThat(summary.misses.map { it.card.cardId }.toSet()).containsExactly(missed.cardId)
             assertThat(summary.misses.first().right).isEqualTo("${missed.value}")
             assertThat(summary.canPractise).isTrue()

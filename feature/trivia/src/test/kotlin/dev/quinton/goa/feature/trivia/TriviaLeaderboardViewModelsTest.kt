@@ -32,6 +32,7 @@ import dev.quinton.goa.core.testing.FakeSettingsRepository
 import dev.quinton.goa.core.testing.FakeTriviaProgressRepository
 import dev.quinton.goa.core.testing.FakeTriviaRoundRepository
 import dev.quinton.goa.core.testing.TestCatalog
+import dev.quinton.goa.core.testing.answer
 import dev.quinton.goa.feature.trivia.home.ChallengeStart
 import dev.quinton.goa.feature.trivia.home.TriviaHomeViewModel
 import dev.quinton.goa.feature.trivia.home.playingAsNote
@@ -95,6 +96,8 @@ class TriviaLeaderboardViewModelsTest {
         ticker = { tick },
         newId = { "round-${++ids}" },
         computeDispatcher = Dispatchers.Main,
+        autoNextMillis = 0,
+        timed = false,
     )
 
     private val challenge = TriviaQuizRoute(TriviaText.encode(TriviaChallenge.CONFIG), challenge = true)
@@ -112,22 +115,7 @@ class TriviaLeaderboardViewModelsTest {
 
     private fun TriviaQuizViewModel.summary() = uiState.value as TriviaQuizUiState.Summary
 
-    private fun TriviaQuizViewModel.reply(right: Boolean) = answer(
-        when (val q = playing().question) {
-            is QuizQuestionUi.Number ->
-                TriviaAnswer.Number(if (right) q.value else q.choices.firstOrNull { it != q.value } ?: (q.value + 1))
-
-            is QuizQuestionUi.Duel -> TriviaAnswer.Duel(
-                if (right) {
-                    q.right
-                } else {
-                    DuelPick.entries.first {
-                        it != q.right
-                    }
-                },
-            )
-        },
-    )
+    private fun TriviaQuizViewModel.reply(right: Boolean) = answer(playing().question.answer(right))
 
     /** Answers [count] questions ([right] decides each), each taking [millis] of answer time. */
     private fun TriviaQuizViewModel.play(count: Int, millis: Long = 2_000, right: (Int) -> Boolean = { true }) {
@@ -546,6 +534,8 @@ class TriviaLeaderboardViewModelsTest {
             ticker = { tick },
             newId = { "round-${++ids}" },
             computeDispatcher = Dispatchers.Main,
+            autoNextMillis = 0,
+            timed = false,
         )
         vm.play(10)
         assertThat(vm.summary().saveFailed).isTrue()

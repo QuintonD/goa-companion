@@ -32,7 +32,9 @@ fun EntryProviderScope<NavKey>.triviaEntries(navigator: Navigator) {
         TriviaHomeScreen(
             state = state,
             onAction = viewModel::onAction,
-            onStart = { viewModel.start()?.let(navigator::navigate) },
+            onStart = { viewModel.startToday()?.let(navigator::navigate) },
+            onStartCustom = { viewModel.start()?.let(navigator::navigate) },
+            onSurvival = { viewModel.startSurvival()?.let(navigator::navigate) },
             onStartHero = { heroId -> viewModel.startHero(heroId)?.let(navigator::navigate) },
             onReset = viewModel::resetProgress,
             onBack = navigator::back,
@@ -80,6 +82,7 @@ fun EntryProviderScope<NavKey>.triviaEntries(navigator: Navigator) {
                 navigator.navigate(TriviaLeaderboardRoute)
             },
             onVisibleChange = viewModel::onVisible,
+            onScreenReader = viewModel::onScreenReader,
         )
     }
     entry<TriviaLeaderboardRoute> {

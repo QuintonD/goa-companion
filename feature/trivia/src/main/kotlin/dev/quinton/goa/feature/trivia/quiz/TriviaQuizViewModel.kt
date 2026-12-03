@@ -16,6 +16,7 @@ import dev.quinton.goa.core.data.TriviaRoundRepository
 import dev.quinton.goa.core.data.trivia.QuizTicker
 import dev.quinton.goa.core.data.trivia.TriviaQuizModel
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
+import dev.quinton.goa.core.data.trivia.triviaDay
 import dev.quinton.goa.core.domain.trivia.TriviaAnswer
 import dev.quinton.goa.core.navigation.TriviaQuizRoute
 import dev.quinton.goa.feature.trivia.home.toRequest
@@ -47,6 +48,12 @@ class TriviaQuizViewModel internal constructor(
     newId: () -> String = { UUID.randomUUID().toString() },
     /** Works out the summary's place off the main thread; a test dispatcher in tests. */
     computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** How long a right answer stays before the round moves on by itself; 0 = never (tests, screenshots). */
+    autoNextMillis: Long = TriviaQuizModel.AUTO_NEXT_MILLIS,
+    /** Survival's clock runs; false in tests that don't time anything. */
+    timed: Boolean = true,
+    /** The local calendar day of a moment, for the daily goal. */
+    dayOf: (Long) -> Int = ::triviaDay,
 ) : ViewModel() {
     @AssistedInject constructor(
         @Assisted route: TriviaQuizRoute,
@@ -88,6 +95,9 @@ class TriviaQuizViewModel internal constructor(
         ticker,
         newId,
         computeDispatcher,
+        autoNextMillis,
+        timed,
+        dayOf,
     )
 
     val uiState: StateFlow<TriviaQuizUiState> = model.uiState
@@ -104,6 +114,9 @@ class TriviaQuizViewModel internal constructor(
 
     /** The screen is in view or not: answer time only runs while a question is in view. */
     fun onVisible(visible: Boolean) = model.onVisible(visible)
+
+    /** A screen reader is on or off: with one, nothing moves on by itself and Survival's clock rests. */
+    fun onScreenReader(active: Boolean) = model.onScreenReader(active)
 
     /** The round of only the numbers missed in this one; null when nothing was missed. */
     fun practiseRoute(): TriviaQuizRoute? = model.practiseRoute()?.toRoute()

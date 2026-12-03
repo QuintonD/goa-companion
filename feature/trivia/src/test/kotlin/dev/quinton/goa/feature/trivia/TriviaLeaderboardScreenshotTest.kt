@@ -40,6 +40,7 @@ import dev.quinton.goa.core.testing.FakePlayerRepository
 import dev.quinton.goa.core.testing.FakeSettingsRepository
 import dev.quinton.goa.core.testing.FakeTriviaProgressRepository
 import dev.quinton.goa.core.testing.FakeTriviaRoundRepository
+import dev.quinton.goa.core.testing.answer
 import dev.quinton.goa.feature.trivia.ScreenshotPlayers.ann
 import dev.quinton.goa.feature.trivia.ScreenshotPlayers.kit
 import dev.quinton.goa.feature.trivia.ScreenshotPlayers.mo
@@ -277,6 +278,8 @@ class TriviaLeaderboardScreenshotTest {
         ticker = { tick },
         newId = { "new-${next++}" },
         computeDispatcher = Dispatchers.Main,
+        autoNextMillis = 0,
+        timed = false,
     )
 
     private fun TriviaQuizViewModel.play(count: Int, wrong: Set<Int>) {
@@ -284,15 +287,7 @@ class TriviaLeaderboardScreenshotTest {
             tick += 5_100
             val q = (uiState.value as TriviaQuizUiState.Playing).question
             answer(
-                when (q) {
-                    is QuizQuestionUi.Number -> TriviaAnswer.Number(
-                        if (i in wrong) q.choices.first { it != q.value } else q.value,
-                    )
-
-                    is QuizQuestionUi.Duel -> TriviaAnswer.Duel(
-                        if (i in wrong) DuelPick.entries.first { it != q.right } else q.right,
-                    )
-                },
+                q.answer(right = i !in wrong),
             )
             next()
         }

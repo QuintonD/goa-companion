@@ -7,6 +7,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.quinton.goa.core.data.CatalogRepository
+import dev.quinton.goa.core.data.EditClock
 import dev.quinton.goa.core.data.GroupRepository
 import dev.quinton.goa.core.data.PlayerRepository
 import dev.quinton.goa.core.data.SettingsRepository
@@ -16,6 +17,7 @@ import dev.quinton.goa.core.data.trivia.TriviaHomeAction
 import dev.quinton.goa.core.data.trivia.TriviaHomeModel
 import dev.quinton.goa.core.data.trivia.TriviaHomeUiState
 import dev.quinton.goa.core.data.trivia.TriviaQuizRequest
+import dev.quinton.goa.core.data.trivia.triviaDay
 import dev.quinton.goa.core.navigation.TriviaQuizRoute
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -33,9 +35,9 @@ sealed interface ChallengeStart {
 }
 
 /** The quiz route for a request of the shared trivia models (core:data-contracts). */
-internal fun TriviaQuizRequest.toRoute() = TriviaQuizRoute(config, factKeys, challenge)
+internal fun TriviaQuizRequest.toRoute() = TriviaQuizRoute(config, factKeys, challenge, mode)
 
-internal fun TriviaQuizRoute.toRequest() = TriviaQuizRequest(config, factKeys, challenge)
+internal fun TriviaQuizRoute.toRequest() = TriviaQuizRequest(config, factKeys, challenge, mode)
 
 /**
  * The trivia home (ADR-028, ADR-032): the shared [TriviaHomeModel] (also the web app's) in this
@@ -51,6 +53,9 @@ class TriviaHomeViewModel internal constructor(
     groupRepository: GroupRepository,
     /** Builds the state off the main thread; a test dispatcher in tests. */
     computeDispatcher: CoroutineDispatcher,
+    /** What "now" and "today" are for due numbers and the daily goal; fixed in tests and screenshots. */
+    clock: EditClock = EditClock.System,
+    dayOf: (Long) -> Int = ::triviaDay,
 ) : ViewModel() {
     @AssistedInject constructor(
         @Assisted heroId: String?,
@@ -83,16 +88,24 @@ class TriviaHomeViewModel internal constructor(
         playerRepository,
         groupRepository,
         computeDispatcher,
+        clock,
+        dayOf = dayOf,
     )
 
     val uiState: StateFlow<TriviaHomeUiState> = model.uiState
 
     fun onAction(action: TriviaHomeAction) = model.onAction(action)
 
-    /** Saves the setup and returns the quiz to open, or null when it would ask nothing. */
+    /** Saves the setup and returns the custom quiz to open, or null when it would ask nothing. */
     fun start(): TriviaQuizRoute? = model.start()?.toRoute()
 
-    /** A quiz on [heroId] alone with the current Numbers, Cards and answer settings. */
+    /** The day's session (ADR-091): due numbers first, then new ones from the hero in focus. */
+    fun startToday(): TriviaQuizRoute? = model.startToday()?.toRoute()
+
+    /** Survival (ADR-091): three lives over every owned hero's cards. */
+    fun startSurvival(): TriviaQuizRoute? = model.startSurvival()?.toRoute()
+
+    /** A session on [heroId] alone, planned like the day's. */
     fun startHero(heroId: String): TriviaQuizRoute? = model.startHero(heroId)?.toRoute()
 
     /** Forgets every learned and learning number. */

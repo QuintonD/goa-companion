@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -32,7 +33,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.quinton.goa.core.data.trivia.HeroGainUi
 import dev.quinton.goa.core.data.trivia.MissUi
+import dev.quinton.goa.core.data.trivia.QuizMode
 import dev.quinton.goa.core.data.trivia.TriviaCardUi
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
 import dev.quinton.goa.core.data.trivia.TriviaText
@@ -40,10 +44,17 @@ import dev.quinton.goa.core.designsystem.component.CardTitle
 import dev.quinton.goa.core.designsystem.component.GoaButton
 import dev.quinton.goa.core.designsystem.component.GoaCard
 import dev.quinton.goa.core.designsystem.component.GoaOutlinedButton
+import dev.quinton.goa.core.designsystem.component.HeroPortrait
+import dev.quinton.goa.core.designsystem.component.PlateStyle
 import dev.quinton.goa.core.designsystem.component.SectionHeader
 import dev.quinton.goa.core.designsystem.component.scaledIconSize
 import dev.quinton.goa.core.designsystem.theme.GoaTextStyles
 import dev.quinton.goa.core.designsystem.theme.Spacing
+import dev.quinton.goa.core.domain.trivia.DailyGoal
+import dev.quinton.goa.feature.trivia.home.GoalRing
+import dev.quinton.goa.feature.trivia.home.MedalIcon
+import dev.quinton.goa.feature.trivia.home.StreakBadge
+import dev.quinton.goa.feature.trivia.home.medalName
 import dev.quinton.goa.feature.trivia.ui.CardKindLine
 import dev.quinton.goa.feature.trivia.ui.HeroLine
 import dev.quinton.goa.feature.trivia.ui.spokenUnverified
@@ -71,6 +82,16 @@ internal fun SummaryContent(
             .padding(horizontal = Spacing.screen, vertical = Spacing.lg),
     ) {
         ScoreCard(state)
+        state.daily?.let { daily ->
+            Spacer(Modifier.height(Spacing.md))
+            DailyRow(daily, state.goalMet)
+        }
+        if (state.gains.isNotEmpty()) {
+            SectionHeader("Heroes")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                state.gains.forEach { GainRow(it) }
+            }
+        }
         if (actionsFirst) {
             Spacer(Modifier.height(Spacing.lg))
             SummaryActions(state, onBoard, onPractise, onPlayAgain, onDone, onLeaderboard)
@@ -151,19 +172,63 @@ internal fun challengeLine(state: TriviaQuizUiState.Summary): String? = TriviaTe
 @Composable
 private fun ScoreCard(state: TriviaQuizUiState.Summary) {
     val challenge = state.challenge
+    val survival = state.survival
     GoaCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(Spacing.xl)) {
         Text(
-            (if (challenge != null) "Challenge · " else "") + playingAsLine(state.playerName),
+            when (state.mode) {
+                QuizMode.CHALLENGE -> "Challenge · "
+                QuizMode.SURVIVAL -> "Survival · "
+                else -> ""
+            } + playingAsLine(state.playerName),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(Spacing.xs))
-        Text(
-            if (state.asked == 0) "No questions answered" else "${state.correct} of ${state.asked} right",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() },
-        )
+        if (state.showsScore) {
+            // The round's game is its points; the right answers under them.
+            Row(
+                Modifier.clearAndSetSemantics {
+                    heading()
+                    contentDescription = "${TriviaText.count(state.score, "point")}, " +
+                        "${state.correct} of ${state.asked} right"
+                },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    TriviaText.number(state.score),
+                    style = GoaTextStyles.timerDigitsSmall.copy(fontSize = 48.sp, lineHeight = 52.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    "points",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = Spacing.sm),
+                )
+            }
+            Text(
+                "${state.correct} of ${state.asked} right",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        } else {
+            Text(
+                if (state.asked == 0) "No questions answered" else "${state.correct} of ${state.asked} right",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        if (survival != null) {
+            Spacer(Modifier.height(Spacing.xs))
+            Text(
+                if (survival.newBest) "New best!" else "Best ${TriviaText.number(survival.best)}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.run { if (survival.newBest) secondary else onSurfaceVariant },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         Spacer(Modifier.height(Spacing.xs))
         val line = challengeLine(state)
         if (line != null) {
@@ -202,6 +267,7 @@ private fun ScoreCard(state: TriviaQuizUiState.Summary) {
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
+                if (survival != null) Metric(value = "${survival.level}", label = "Level")
                 Metric(value = "${state.bestStreak}", label = "Best streak")
                 if (challenge != null) {
                     Metric(
@@ -210,7 +276,8 @@ private fun ScoreCard(state: TriviaQuizUiState.Summary) {
                         spoken = "Answer time ${TriviaText.spokenAnswerTime(challenge.answerMillis)}",
                     )
                 }
-                if (state.progressSaved) {
+                // Nothing learned is nothing to show.
+                if (state.progressSaved && state.learned > 0) {
                     Metric(
                         value = "+${state.learned}",
                         label = if (state.learned == 1) "number learned" else "numbers learned",
@@ -218,6 +285,81 @@ private fun ScoreCard(state: TriviaQuizUiState.Summary) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** The day's goal after this round: its ring, the right answers of the goal, the run of days. */
+@Composable
+private fun DailyRow(daily: DailyGoal, goalMet: Boolean) {
+    val spoken = buildString {
+        append(if (daily.met) "Today's goal met" else "Today: ${daily.right} of ${daily.goal} right answers")
+        if (daily.streak > 0) append(", ${TriviaText.count(daily.streak, "day")} in a row")
+    }
+    GoaCard(
+        Modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = spoken
+            if (goalMet) liveRegion = LiveRegionMode.Polite
+        },
+        contentPadding = PaddingValues(Spacing.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GoalRing(daily.right, daily.goal, Modifier.size(scaledIconSize(48.dp, maxScale = 1.5f)))
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (goalMet) "Goal met!" else "Today",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.run { if (goalMet) secondary else onSurface },
+                )
+                Text(
+                    "${TriviaText.number(minOf(daily.right, daily.goal))} / ${daily.goal}",
+                    style = GoaTextStyles.numeric,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (daily.streak > 0) StreakBadge(daily.streak)
+        }
+    }
+}
+
+/** A hero whose deck moved: portrait, name, learned before → after of the deck, the medal (highlighted when new). */
+@Composable
+private fun GainRow(gain: HeroGainUi) {
+    val spoken = buildString {
+        append("${gain.name}: ${gain.after} of ${gain.total} learned, up from ${gain.before}")
+        medalName(gain.medal)?.let { append(if (gain.medalWon) ", new $it medal" else ", $it medal") }
+    }
+    GoaCard(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+        contentPadding = PaddingValues(Spacing.md),
+        // A medal won this round stands out from the rows that only moved.
+        style = if (gain.medalWon) PlateStyle.Primary else PlateStyle.Well,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HeroPortrait(
+                heroId = gain.heroId,
+                portrait = gain.portrait,
+                contentDescription = null,
+                modifier = Modifier.size(scaledIconSize(36.dp, maxScale = 1.5f)),
+                shape = CircleShape,
+            )
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    gain.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    "${TriviaText.number(
+                        gain.before,
+                    )} \u2192 ${TriviaText.number(gain.after)} / ${TriviaText.number(gain.total)}",
+                    style = GoaTextStyles.numeric,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MedalIcon(gain.medal, size = 28.dp)
         }
     }
 }
@@ -238,7 +380,8 @@ private fun spokenOwned(card: TriviaCardUi): String = TriviaText.spokenOwned(car
 private fun MissRow(miss: MissUi) {
     val other = miss.other
     val names = listOfNotNull(spokenOwned(miss.card), other?.let(::spokenOwned)).joinToString(" vs ")
-    val spoken = "$names, ${miss.title}: you answered ${miss.yours}, the answer is ${miss.right}"
+    val spoken = "$names, ${miss.title}: you answered ${miss.yours}, the answer is ${miss.right}" +
+        if (miss.times > 1) ", missed ${miss.times} times" else ""
     GoaCard(
         Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
         contentPadding = PaddingValues(Spacing.md),
@@ -261,6 +404,13 @@ private fun MissRow(miss: MissUi) {
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
+            if (miss.times > 1) {
+                Text(
+                    "\u00D7${miss.times}",
+                    style = GoaTextStyles.numeric,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Text(
                 "${miss.title}:",
                 style = MaterialTheme.typography.labelLarge,

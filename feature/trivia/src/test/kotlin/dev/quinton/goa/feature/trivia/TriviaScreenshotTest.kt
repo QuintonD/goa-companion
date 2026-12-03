@@ -23,9 +23,11 @@ import dev.quinton.goa.core.data.TriviaProgressRepository
 import dev.quinton.goa.core.data.trivia.HeroOption
 import dev.quinton.goa.core.data.trivia.PlayingAsState
 import dev.quinton.goa.core.data.trivia.QuizQuestionUi
+import dev.quinton.goa.core.data.trivia.TriviaQuizRequest
 import dev.quinton.goa.core.data.trivia.TriviaQuizUiState
 import dev.quinton.goa.core.data.trivia.TriviaText
 import dev.quinton.goa.core.data.trivia.playingAs
+import dev.quinton.goa.core.data.trivia.triviaDay
 import dev.quinton.goa.core.designsystem.theme.GoaTheme
 import dev.quinton.goa.core.domain.trivia.AnswerStyle
 import dev.quinton.goa.core.domain.trivia.CardGroup
@@ -37,6 +39,7 @@ import dev.quinton.goa.core.domain.trivia.TriviaFact
 import dev.quinton.goa.core.domain.trivia.TriviaFacts
 import dev.quinton.goa.core.domain.trivia.TriviaMastery
 import dev.quinton.goa.core.domain.trivia.TriviaStat
+import dev.quinton.goa.core.domain.trivia.TriviaStats
 import dev.quinton.goa.core.model.catalog.Catalog
 import dev.quinton.goa.core.model.settings.ThemeMode
 import dev.quinton.goa.core.navigation.TriviaQuizRoute
@@ -46,6 +49,8 @@ import dev.quinton.goa.core.testing.FakePlayerRepository
 import dev.quinton.goa.core.testing.FakeSettingsRepository
 import dev.quinton.goa.core.testing.FakeTriviaProgressRepository
 import dev.quinton.goa.core.testing.FakeTriviaRoundRepository
+import dev.quinton.goa.core.testing.rightAnswer
+import dev.quinton.goa.core.testing.wrongAnswer
 import dev.quinton.goa.feature.trivia.home.HeroPickerContent
 import dev.quinton.goa.feature.trivia.home.PlayingAsContent
 import dev.quinton.goa.feature.trivia.home.PlayingAsPicker
@@ -287,16 +292,21 @@ class TriviaScreenshotTest {
         seed: Int = 7,
         factKeys: List<String> = emptyList(),
         data: Catalog = catalog,
+        mode: String = "",
+        stats: TriviaStats = TriviaStats(),
     ) = TriviaQuizViewModel(
-        TriviaQuizRoute(TriviaText.encode(config), factKeys),
+        TriviaQuizRoute(TriviaText.encode(config), factKeys, mode = mode),
         FakeCatalogRepository(data),
         FakeSettingsRepository(),
-        FakeTriviaProgressRepository(practised()),
+        FakeTriviaProgressRepository(practised(), stats = stats),
         FakePlayerRepository(),
         FakeGroupRepository(),
         FakeTriviaRoundRepository(),
-        EditClock { 0L },
+        // A day long after the practice above, so all of it is due again.
+        EditClock { QUIZ_NOW },
         Random(seed),
+        autoNextMillis = 0,
+        timed = false,
     )
 
     @Composable
@@ -317,19 +327,9 @@ class TriviaScreenshotTest {
 
     private fun TriviaQuizViewModel.playing() = uiState.value as TriviaQuizUiState.Playing
 
-    private fun TriviaQuizViewModel.answerRight() = answer(
-        when (val q = playing().question) {
-            is QuizQuestionUi.Number -> TriviaAnswer.Number(q.value)
-            is QuizQuestionUi.Duel -> TriviaAnswer.Duel(q.right)
-        },
-    )
+    private fun TriviaQuizViewModel.answerRight() = answer(playing().question.rightAnswer())
 
-    private fun TriviaQuizViewModel.answerWrong() = answer(
-        when (val q = playing().question) {
-            is QuizQuestionUi.Number -> TriviaAnswer.Number(q.choices.firstOrNull { it != q.value } ?: (q.value + 1))
-            is QuizQuestionUi.Duel -> TriviaAnswer.Duel(DuelPick.entries.first { it != q.right })
-        },
-    )
+    private fun TriviaQuizViewModel.answerWrong() = answer(playing().question.wrongAnswer())
 
     /** Answers right until a duel is on screen. */
     private fun TriviaQuizViewModel.untilDuel() {
@@ -341,7 +341,20 @@ class TriviaScreenshotTest {
         error("no duel in $MAX_STEPS questions")
     }
 
+    /** Answers right until a question of kind [T] is on screen. */
+    private inline fun <reified T : QuizQuestionUi> TriviaQuizViewModel.until() {
+        repeat(MAX_STEPS) {
+            if (playing().question is T) return
+            answerRight()
+            next()
+        }
+        error("no ${T::class.simpleName} in $MAX_STEPS questions")
+    }
+
     private val choices = TriviaConfig(heroIds = listOf("arien"), duels = false)
+
+    /** Every hero, every kind of question. */
+    private val mixed = TriviaConfig(length = TriviaConfig.ENDLESS)
     private val duels = TriviaConfig(stats = setOf(TriviaStat.INITIATIVE), length = TriviaConfig.ENDLESS)
     private val recallAttack =
         TriviaConfig(stats = setOf(TriviaStat.ATTACK), answerStyle = AnswerStyle.RECALL, duels = false)
@@ -456,6 +469,106 @@ class TriviaScreenshotTest {
         capture(ThemeMode.DARK, before = { vm.answerWrong() }) { Quiz(vm) }
     }
 
+    // ---- The other kinds of question, Survival and the day's session (ADR-091) ------------
+
+    @Test
+    fun quizWhoseCardDark() {
+        val vm = quizViewModel(mixed)
+        vm.until<QuizQuestionUi.WhoseCard>()
+        capture(ThemeMode.DARK) { Quiz(vm) }
+    }
+
+    @Test
+    fun quizWhoseCardAnsweredWrongLight() {
+        val vm = quizViewModel(mixed)
+        vm.until<QuizQuestionUi.WhoseCard>()
+        capture(ThemeMode.LIGHT, before = { vm.answerWrong() }) { Quiz(vm) }
+    }
+
+    @Test
+    fun quizWhichCardDark() {
+        val vm = quizViewModel(mixed)
+        vm.until<QuizQuestionUi.WhichCard>()
+        capture(ThemeMode.DARK) { Quiz(vm) }
+    }
+
+    @Test
+    fun quizWhichCardAnsweredWrongDark() {
+        val vm = quizViewModel(mixed)
+        vm.until<QuizQuestionUi.WhichCard>()
+        capture(ThemeMode.DARK, before = { vm.answerWrong() }) { Quiz(vm) }
+    }
+
+    @Test
+    fun quizWhichCardDarkFontScale2() {
+        val vm = quizViewModel(mixed)
+        vm.until<QuizQuestionUi.WhichCard>()
+        capture(ThemeMode.DARK, 2f) { Quiz(vm) }
+    }
+
+    private fun survival(seed: Int = 7) = quizViewModel(
+        TriviaConfig(),
+        seed = seed,
+        mode = TriviaQuizRequest.MODE_SURVIVAL,
+    )
+
+    /** A life lost: two hearts, the score so far. */
+    @Test
+    fun quizSurvivalDark() {
+        val vm = survival()
+        repeat(3) {
+            vm.answerRight()
+            vm.next()
+        }
+        vm.answerWrong()
+        vm.next()
+        capture(ThemeMode.DARK) { Quiz(vm) }
+    }
+
+    /** The fifth right answer clears level 1. */
+    @Test
+    fun quizSurvivalLevelUpLight() {
+        val vm = survival()
+        repeat(4) {
+            vm.answerRight()
+            vm.next()
+        }
+        capture(ThemeMode.LIGHT, before = { vm.answerRight() }) { Quiz(vm) }
+    }
+
+    /** Three lives gone: the run's points, level and best. */
+    @Test
+    fun quizSummarySurvivalDark() {
+        val vm = survival()
+        repeat(7) {
+            vm.answerRight()
+            vm.next()
+        }
+        repeat(3) {
+            vm.answerWrong()
+            vm.next()
+        }
+        capture(ThemeMode.DARK) { Quiz(vm) }
+    }
+
+    /** The day's session on Dodger, all right: the goal met, Dodger's learned numbers up. */
+    @Test
+    fun quizSummaryTodayDark() {
+        val vm = quizViewModel(
+            TriviaConfig(heroIds = listOf("dodger")),
+            mode = TriviaQuizRequest.MODE_TODAY,
+            stats = TriviaStats(day = triviaDay(QUIZ_NOW), right = 14, streak = 4, goalDay = triviaDay(QUIZ_NOW) - 1),
+        )
+        repeat(MAX_STEPS) {
+            if (vm.uiState.value !is TriviaQuizUiState.Playing) return@repeat
+            vm.answerRight()
+            vm.next()
+        }
+        capture(ThemeMode.DARK) { Quiz(vm) }
+    }
+
+    @Test fun homeSurvivalDark() = capture(ThemeMode.DARK) { Home(homeViewModel(), TriviaMode.SURVIVAL) }
+
     private fun summaryRound(): TriviaQuizViewModel {
         val vm = quizViewModel(TriviaConfig(heroIds = listOf("brogan"), length = 10), seed = 11)
         repeat(10) { i ->
@@ -489,6 +602,7 @@ class TriviaScreenshotTest {
 
     private companion object {
         const val MAX_STEPS = 200
+        const val QUIZ_NOW = 1_800_000_000_000L
         const val IMAGE_TIMEOUT_MS = 10_000L
     }
 }
