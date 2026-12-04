@@ -51,6 +51,7 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.events.Event
 
 /** How an answer button looks once the question is answered. Never colour alone: icons too. */
@@ -441,7 +442,9 @@ private fun CardChoices(q: QuizQuestionUi.WhichCard, answer: TriviaAnswer?, onAn
             } else {
                 "${TriviaText.stat(q.stat)} ${TriviaText.value(option.value, option.plus)}"
             }
-            DuelTile(option.card, revealed, mark, showHero = false) { onAnswer(TriviaAnswer.Card(option.card.cardId)) }
+            DuelTile(option.card, revealed, mark, showHero = false, art = true) {
+                onAnswer(TriviaAnswer.Card(option.card.cardId))
+            }
         }
     }
 }
@@ -541,6 +544,7 @@ private fun DuelTile(
     revealed: String?,
     mark: Mark,
     showHero: Boolean = true,
+    art: Boolean = false,
     onClick: () -> Unit,
 ) {
     val spoken = buildString {
@@ -556,6 +560,7 @@ private fun DuelTile(
         onClick { onClick() }
     }) {
         if (showHero) HeroLine(card, small = true)
+        if (art) TileArt(card)
         Span({ classes("goa-trivia-card-name", "t-title-large") }) { Text(card.name) }
         CardKindLine(card, showPrimary = false)
         if (revealed != null) {
@@ -565,6 +570,33 @@ private fun DuelTile(
             }
         }
     }
+}
+
+/**
+ * The card's painting: the window of a portrait scan above its printed numbers (as on the phone). A missing scan or
+ * a landscape one (a spellbook page, whose window would show something else) leaves no band. Decorative: the tile
+ * names the card.
+ */
+@Composable
+private fun TileArt(card: TriviaCardUi) {
+    val image = card.image ?: return
+    Span({
+        classes("goa-trivia-tile-art")
+        attr("aria-hidden", "true")
+    }) {
+        Img(image, alt = "") {
+            attr("decoding", "async")
+            addEventListener("load") {
+                val img = it.nativeEvent.target as HTMLImageElement
+                if (img.naturalWidth > img.naturalHeight) hideBand(img)
+            }
+            addEventListener("error") { hideBand(it.nativeEvent.target as HTMLElement) }
+        }
+    }
+}
+
+private fun hideBand(img: HTMLElement) {
+    (img.parentElement as? HTMLElement)?.style?.display = "none"
 }
 
 /**

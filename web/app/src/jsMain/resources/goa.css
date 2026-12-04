@@ -3842,6 +3842,9 @@ html:has(.goa-app.has-timerbar) {
 .goa-trivia-duel-ask > .goa-trivia-heroline { margin-bottom: var(--sp-sm); }
 .goa-trivia-duel.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .goa-trivia-duel-tile.compact { min-height: 96px; }
+/* The painting's window on a portrait card scan (left 25–96%, top 12–50%, as on the phone), centred in a 56px band. */
+.goa-trivia-tile-art { display: block; position: relative; overflow: hidden; height: 56px; border-radius: 10px; margin-bottom: var(--sp-sm); background: var(--surface); }
+.goa-trivia-tile-art > img { position: absolute; left: 0; top: 0; width: 140.85%; height: auto; transform: translate(-25%, calc(-31% + 28px)); }
 .goa-trivia-choice.hero { gap: var(--sp-sm); justify-content: flex-start; padding: var(--sp-sm) 26px var(--sp-sm) var(--sp-sm); font: 600 1rem/1.25rem var(--font-body); white-space: normal; text-align: left; }
 .goa-trivia-choices.four .goa-trivia-choice.hero { min-height: 64px; }
 .goa-trivia-choice.hero > .goa-trivia-medallion { flex: none; }

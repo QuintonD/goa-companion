@@ -3283,7 +3283,8 @@ in both themes. Before: 36/70.
   answers and answer time (ADR-032), never points, so old and new rounds compare.
 - **Four kinds of question**: the card's number (as before), the initiative duel (as before), *which of this hero's
   cards has Attack 4?* (four of its cards that print the stat, each with a different value, the nearest values
-  first) and *whose card is this?* (four heroes of the round; never beside a hero with a card of the same name — two
+  first; each choice shows the card's painting, the window of its scan above the printed numbers, so it never shows
+  the answer) and *whose card is this?* (four heroes of the round; never beside a hero with a card of the same name — two
   heroes print "High Ground"). The two new kinds are asked only about a number met before, at 15% and 10% of
   questions where possible (duels 15%), and like a duel they don't move mastery: picking from four is recognition.
   The setup's old "Initiative duels" switch is now "Mixed questions" (stored name `duels`).

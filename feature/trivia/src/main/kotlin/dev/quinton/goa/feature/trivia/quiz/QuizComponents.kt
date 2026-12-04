@@ -346,6 +346,7 @@ private fun CardChoices(q: QuizQuestionUi.WhichCard, answer: TriviaAnswer?, onAn
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         showHero = false,
                         minHeight = CARD_TILE,
+                        art = !stacked,
                     ) { onAnswer(TriviaAnswer.Card(option.card.cardId)) }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -574,7 +575,10 @@ private fun DuelChoices(q: QuizQuestionUi.Duel, answer: TriviaAnswer.Duel?, onAn
 
 private fun initiative(value: Int, answer: TriviaAnswer?): String? = if (answer == null) null else "Initiative $value"
 
-/** A card to tap: whose it is ([showHero]), its name and kind, and once answered [revealed] ("Initiative 8"). */
+/**
+ * A card to tap: whose it is ([showHero]), its painting ([art], the window without a printed number), its name and
+ * kind, and once answered [revealed] ("Initiative 8").
+ */
 @Composable
 private fun DuelTile(
     card: TriviaCardUi,
@@ -583,6 +587,7 @@ private fun DuelTile(
     modifier: Modifier,
     showHero: Boolean = true,
     minHeight: Dp = DUEL_TILE,
+    art: Boolean = false,
     onClick: () -> Unit,
 ) {
     GoaPlateTheme {
@@ -606,6 +611,10 @@ private fun DuelTile(
             Column(Modifier.padding(Spacing.md).clearAndSetSemantics {}) {
                 if (showHero) {
                     HeroLine(card, portraitSize = 28.dp)
+                    Spacer(Modifier.height(Spacing.sm))
+                }
+                if (art) {
+                    CardArt(card, Modifier.fillMaxWidth().height(TILE_ART))
                     Spacer(Modifier.height(Spacing.sm))
                 }
                 CardTitle(
@@ -904,6 +913,7 @@ private val RECALL_TILE = 64.dp
 /** A hero to pick, and a card to pick (shorter than a duel's: it has no hero line). */
 private val HERO_TILE = 64.dp
 private val CARD_TILE = 96.dp
+private val TILE_ART = 56.dp
 private val DUEL_TILE = 140.dp
 
 /** The narrowest of the card's numbers after an answer. */

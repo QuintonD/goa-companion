@@ -620,7 +620,9 @@ passes (including an in-place upgrade from the morning build with real data). Ev
   Android and web — 2026-12-03, `TriviaGameTest` (domain), `TriviaGameViewModelsTest`, parity transcript, screenshots,
   Playwright `w1-trivia.spec.ts` (Chromium)
 - Rubric (seven parts, 0–10 each; ADR-091): before 36/70 → round 1 54/70 → round 2 56/70 (the mode switch and summary at large text and on narrow phones); stopped there: the next gains need a device
-- [ ] A round on the S25 Ultra (TalkBack: no auto-next, no Survival clock; haptics); WebKit run of `w1-trivia.spec.ts`
+- [x] The card's painting on each "Which card" choice (phone and web) — 2026-12-04, screenshots
+- [x] WebKit run of the web e2e (CI on the pull request) — 2026-12-04
+- [ ] A round on the S25 Ultra (TalkBack: no auto-next, no Survival clock; haptics)
 
 ## M5 — Polish & release readiness
 - [x] Accessibility pass: ATF checks on 25 screens (no errors), contrast fixes, TalkBack labels, font scale 2.0 screenshots — 2026-10-17 (emulator/JVM)
