@@ -18,25 +18,17 @@ Readings of Swift's cards (`catalog/heroes/swift.json`) beyond the plain text, i
    performed?"). Otherwise Reload!'s first bullet is not offered (RULINGS 38) and Backup cannot be
    performed. Backup's "you cannot target minions" is part of that check (an attack card whose only
    targets are minions cannot be performed through Backup). Tests "Reload - a facedown …", "Backup - …".
-3. **Shotgun / Super-Shotgun, "Before the attack: An enemy hero adjacent to the target discards a
-   card, if able / , or is defeated".** The enemy hero is a target that must be found for both cards;
-   "if able" makes only Shotgun's discard optional. With no targetable enemy hero next to the target
-   the action stops before the attack (p.10). Sources: goa2-faq (Gydion, Energy Drain, the same
-   sentence shape): "you need to be able to target a hero first. 'If able' after a comma makes the
-   preceding step non-mandatory (p. 17), so it only applies to the 'discard' step"; p.10's example of
-   this sentence ("You choose one enemy hero in radius to target, then that hero chooses a card to
-   discard, if they have one"); and the card texts themselves — Gydion's Burning Hands says "Before
-   the attack: **Up to 1** enemy hero adjacent to the target discards a card, if able", which would
-   not need "Up to 1" if "if able" already made the hero optional. **Other reading (the hero batch's
-   first version, changed by the rules audit 2026-10-24):** p.17 "If a sentence ends with this
-   keyword, the clause preceding the keyword is non-mandatory" read as the whole sentence, so Shotgun
-   attacks with no enemy hero next to the target. The FAQ is ranked above the rulebook text for this
-   project and matches the printed "Up to 1" wording elsewhere, so it is kept. goa2-backend makes the
-   step optional for both cards. RULINGS 53. Tests "Shotgun - …", "Super-Shotgun - …". Super-Shotgun's
-   sentence has no "if able" at all, so it is mandatory (p.10); audit E (2026-10-24) confirmed it with
-   the designer's definition of "non-mandatory" — "your action doesn't fizzle if you cannot complete
-   that step" (BGG 3533578, where he also rules that an "if able" step must be done when possible) — and
-   the 1st printing's "Up to one enemy hero …" (BGG 2889490), which the 2nd printing dropped.
+3. **[APP] Shotgun / Super-Shotgun, "Before the attack: An enemy hero adjacent to the target discards a
+   card, if able / , or is defeated".** The attack on the target always goes through. The
+   before-the-attack step happens when a targetable enemy hero stands next to the target: that hero
+   discards (Shotgun: if they have a card; Super-Shotgun: or is defeated). With no such hero the step
+   is skipped and Swift attacks anyway, for both cards. **Owner ruling, 2026-12-08**, replacing the
+   rules audit's reading (2026-10-24) that the hero was a target to find and the action stopped
+   without one (goa2-faq on Gydion's Energy Drain, RULINGS 53). Support: the 1st printing read "Up to
+   one enemy hero …" (BGG 2889490), and goa2-backend makes the step optional for both cards. RULINGS 53
+   still governs other "X discards a card, if able" sentences (Energy Drain, Sniff Out); the Shotgun
+   step is the exception because it is a lead-in to the card's attack. Tests "Shotgun - …",
+   "Super-Shotgun - …".
 4. **[APP] Bullet Time, "you cannot target the same enemy hero twice in the same turn this way".** The
    extra primary action may not target any enemy hero Swift's actions already targeted this turn
    (the resolved card's own action, and actions it performed, e.g. Reload! performing a red card).

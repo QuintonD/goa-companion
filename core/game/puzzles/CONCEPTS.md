@@ -1525,7 +1525,7 @@ C44 A Fistful of Coins, C45 The Lesser Evil, C49 Prey Drive's Dilemma (forks bui
 
 | Concept | Reading |
 |---------|---------|
-| C10 | Only for a wrong try: with no enemy hero next to its target, Super-Shotgun's mandatory "Before the attack" step cannot be done; literal p.10 stops the action. |
+| C10 | Only for a wrong try: with no enemy hero next to its target, Super-Shotgun skips its "Before the attack" step and still attacks (owner ruling 2026-12-08, rulings/swift.md 3); no such try wins this turn. |
 | C25 | Order of moving several units with Cold Snap is unspecified; the intended direction is order-independent. |
 | C29 | A repeat may choose a different target unless the card restricts it (p.10). |
 | C48 | Necromancy may respawn a ranged or heavy minion onto a melee spawn point (Dodger FAQ). |
@@ -1565,7 +1565,7 @@ Four-turn puzzles (ADR-052). What each is about, as the gate holds it (`rounds/i
 - **r25 Blue Falls Behind** (battle): Red keeps all four and Blue falls behind. cutter, razzle against min, emmitt.
 - **r19 Come to Me** (last-card): Siren's Call brings Razzle over. xargatha, trinkets against razzle, wasp.
 - **r20 The Last Shot** (strip): Split Attack finishes her in turn 4. misa, brynn against xargatha, ursafar.
-- **r21 Far Enough Behind** (battle): Red has to end the round far enough behind. ignatia, garrus against swift, razzle.
+- **r21 Far Enough Behind** (battle): Red has to end the round far enough behind. ignatia, garrus against swift, razzle. Out since 2026-12-08 (Shotgun ruling; STATUS.md).
 - **r36 Seven Coins** (coins): Coins counted from minions upward. dodger, snorri against emmitt, silverarrow.
 - **r07 Float Like a Butterfly** (battle): Float like a Butterfly fetched and used to stand beside Bain. takahide, swift against tali, bain.
 - **r18 A Price on Brogan** (strip): The Bounty on Brogan in turn 2. ursafar, bain against brogan, razzle.

@@ -221,16 +221,17 @@ object SwiftHero : HeroModule {
         override fun primary(a: ActionScope) {
             val t = a.attackTarget("Target a unit in range") { a.inRange(it) } ?: return
             // "Before the attack: An enemy hero adjacent to the target discards a card, if able / , or is
-            // defeated." The enemy hero is a target to find: "if able" makes only the discard optional
-            // (goa2-faq, Energy Drain; RULINGS 53), so with no enemy hero next to the target the action
-            // stops here, for both cards (p.10; rulings/swift.md 3).
+            // defeated." [APP, owner ruling 2026-12-08] The before-the-attack step happens only when there
+            // is such a hero; with none, the attack on the target still goes through, for both cards
+            // (rulings/swift.md 3). A hero who is there must discard, or on Super-Shotgun is defeated.
             val tPos = a.g.posOf(t)!!
             val victims = a.g.unitsAdjacentTo(tPos).filter { id ->
                 id != t && a.g.isHero(id) && a.isEnemy(id) && a.canTarget(id)
             }
-            if (victims.isEmpty()) a.fizzle("no enemy hero adjacent to the target")
-            val v = a.chooseUnit("An enemy hero adjacent to the target discards a card", victims)!!
-            if (orDefeated) a.discardOrDefeat(v) else a.discardIfAble(v)
+            if (victims.isNotEmpty()) {
+                val v = a.chooseUnit("An enemy hero adjacent to the target discards a card", victims)!!
+                if (orDefeated) a.discardOrDefeat(v) else a.discardIfAble(v)
+            }
             a.attack(t, valid = { a.inRange(it) })
         }
     }

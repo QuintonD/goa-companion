@@ -303,25 +303,25 @@ class SwiftTest {
     }
 
     @Test
-    fun `Shotgun - with no enemy hero next to the target the action stops before the attack (RULINGS 53)`() {
+    fun `Shotgun - with no enemy hero next to the target the attack still goes through`() {
         lateinit var target: String
         val d = pos {
             clearMinions()
             hero("swift", Team.RED, Hex(0, -2)) { played("swift-red-2b") }
-            hero("arien", Team.BLUE, Hex(8, -6))
+            hero("arien", Team.BLUE, Hex(8, -6)) { hand("arien-gold") }
             target = minion(Team.BLUE, MinionType.MELEE, Hex(2, -2))
             minion(Team.BLUE, MinionType.MELEE, Hex(4, -4))
             minion(Team.RED, MinionType.MELEE, Hex(-1, -5))
             phase = PositionPhase.Resolving(next = "swift")
         }
-        // goa2-faq (Energy Drain): "you need to be able to target a hero first"; "if able" covers the discard.
-        // With the only target taken automatically, nothing can be done: the Primary action is not offered.
-        assertThat(d.actions()).doesNotContain(ActionType.PRIMARY)
-        assertThat(d.s.state.minion(target)).isNotNull()
+        // [APP, owner ruling 2026-12-08] The before-the-attack step needs a hero; the attack does not.
+        d.action("swift", ActionType.PRIMARY)
+        assertThat(d.s.state.minion(target)).isNull()
+        assertThat(d.zoneOf("arien", "arien-gold")).isEqualTo(Zone.HAND)
     }
 
     @Test
-    fun `Shotgun - an enemy hero immune to Swift's attack actions can't be chosen, so the action stops`() {
+    fun `Shotgun - an enemy hero immune to Swift's attack actions can't be chosen, but the target is still attacked`() {
         lateinit var target: String
         val d = pos {
             clearMinions()
@@ -337,9 +337,9 @@ class SwiftTest {
             effect("arien", "arien-blue-2a", Timing.THIS_TURN, ActionKind.DEFENSE, data = mapOf("attacker" to "wasp"))
             phase = PositionPhase.Resolving(next = "swift")
         }
-        assertThat(d.actions()).doesNotContain(ActionType.PRIMARY)
+        d.action("swift", ActionType.PRIMARY)
         assertThat(d.zoneOf("arien", "arien-gold")).isEqualTo(Zone.HAND)
-        assertThat(d.s.state.minion(target)).isNotNull()
+        assertThat(d.s.state.minion(target)).isNull()
     }
 
     @Test
@@ -361,17 +361,20 @@ class SwiftTest {
     }
 
     @Test
-    fun `Super-Shotgun - the before-the-attack step is mandatory, so no enemy hero next to the target stops it`() {
+    fun `Super-Shotgun - with no enemy hero next to the target the attack still goes through`() {
+        lateinit var target: String
         val d = pos {
             clearMinions()
             hero("swift", Team.RED, Hex(0, -2)) { played("swift-red-3b") }
             hero("arien", Team.BLUE, Hex(8, -6))
-            minion(Team.BLUE, MinionType.MELEE, Hex(2, -2))
+            target = minion(Team.BLUE, MinionType.MELEE, Hex(2, -2))
             minion(Team.BLUE, MinionType.MELEE, Hex(4, -4))
             minion(Team.RED, MinionType.MELEE, Hex(-1, -5))
             phase = PositionPhase.Resolving(next = "swift")
         }
-        assertThat(d.actions()).doesNotContain(ActionType.PRIMARY)
+        d.action("swift", ActionType.PRIMARY)
+        assertThat(d.s.state.minion(target)).isNull()
+        assertThat(d.at("arien")).isNotNull()
     }
 
     // ---- Suppress / Pin Down / Killing Ground (green) -----------------------------------------

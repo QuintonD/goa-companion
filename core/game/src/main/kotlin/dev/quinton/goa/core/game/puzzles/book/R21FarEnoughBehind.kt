@@ -21,7 +21,13 @@ import dev.quinton.goa.core.model.board.Hex
 import dev.quinton.goa.core.model.board.MinionType
 import dev.quinton.goa.core.model.match.Team
 
-/** Full round 20, mined from self-play (g2850_r6_BLUE_push; ADR-052, ENCODING.md "Full rounds"). */
+/**
+ * Full round 20, mined from self-play (g2850_r6_BLUE_push; ADR-052, ENCODING.md "Full rounds").
+ *
+ * Out of the book since 0.21.1 (2026-12-08): Swift's Super-Shotgun now attacks with no hero beside its target
+ * (rulings/swift.md 3), so Red's turn 4 changes and this solution loses. The position is proven again (the
+ * certificate and key are current); the solution, explanation, nudges and gate rows need writing on the new line.
+ */
 object R21FarEnoughBehind : Puzzle() {
     override val concept = "R21"
 

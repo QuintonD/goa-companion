@@ -72,21 +72,13 @@ class LastPushSearchTest {
         return f.state.winner
     }
 
-    /**
-     * Game 632 (x10 Red: Widget, Bain), round 6, turn 3, last wave, Red 2 minions against Blue 4. Widget's Gold
-     * hits Swift (a hero who defends) or the Blue minion m36. Left at 2 against 4 the battle pushes for Blue
-     * (4 ≥ 2 × 2), which is what happened. The book takes the minion; the search with the turn-3 horizon took Swift.
+    /*
+     * Game 632 (x10 Red: Widget, Bain), round 6, turn 3, last wave, Red 2 minions against Blue 4: Widget's Gold hits
+     * Swift or the Blue minion m36. Under the old Shotgun ruling the minion saved the round and the search took Swift;
+     * since Swift's Super-Shotgun attacks with no hero beside its target (owner ruling 2026-12-08, rulings/swift.md 3)
+     * Blue wins the round either way, so the case was retired. Its position stays for the memo test below; the
+     * recording starts at the step before that question (re-cut 2026-12-08: the earlier rounds no longer replay).
      */
-    @Test
-    fun `632 - behind on the last wave, the turn-3 attack takes a minion, not a hero`() {
-        val p = RecordedGames.at("game-632R", 6, 3, "widget", DecisionKind.CHOOSE_UNIT)
-        val s = p.session
-        assertWithMessage("Red 2 against Blue 4").that(count(s)).isEqualTo(2 to 4)
-        val minion = s.pending!!.options.single { o -> o is Choice.Unit && s.state.minion(o.unitId) != null }
-        assertWithMessage("the game's answer").that(p.played).isEqualTo(Choice.Unit("swift"))
-        assertWithMessage("the book").that(book(s)).isEqualTo(minion)
-        assertWithMessage("with lpx").that(search("632R", s, played + ("lpx" to 1.0))).isEqualTo(minion)
-    }
 
     /**
      * Game 613 (x10 Red: Trinkets, Bain), round 5, turn 3, last wave, Red 4 against Blue 5. Bain's Red 3a is an

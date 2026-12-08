@@ -30,7 +30,7 @@ object Puzzles {
         R25BlueFallsBehind,
         R19ComeToMe,
         R20TheLastShot,
-        R21FarEnoughBehind,
+        // R21FarEnoughBehind is out until it is written again on its new line (STATUS.md, 2026-12-08).
         R36SevenCoins,
         R07FloatLikeAButterfly,
         R18APriceOnBrogan,

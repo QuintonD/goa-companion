@@ -624,6 +624,13 @@ passes (including an in-place upgrade from the morning build with real data). Ev
 - [x] WebKit run of the web e2e (CI on the pull request) — 2026-12-04
 - [ ] A round on the S25 Ultra (TalkBack: no auto-next, no Survival clock; haptics)
 
+## 0.21.1 — Swift's Shotgun fix — released 2026-12-08; not verified on device
+- [x] Shotgun / Super-Shotgun attack their target even with no enemy hero next to it; the discard (or defeat) step
+  happens only when there is one (owner ruling 2026-12-08, `rulings/swift.md` 3) — `SwiftTest`, puzzle book
+- [x] Full round r21 "Far Enough Behind" out of the book (its solution loses under the ruling; proven again on a new
+  line); recorded game 632 re-cut and its last-push case retired (Blue wins that round either way now)
+- [ ] r21 written again on its new line (solution, explanation, nudges, `ROUND_GATE` row, claims) and back in the book
+
 ## M5 — Polish & release readiness
 - [x] Accessibility pass: ATF checks on 25 screens (no errors), contrast fixes, TalkBack labels, font scale 2.0 screenshots — 2026-10-17 (emulator/JVM)
 - [ ] Tablet sanity check

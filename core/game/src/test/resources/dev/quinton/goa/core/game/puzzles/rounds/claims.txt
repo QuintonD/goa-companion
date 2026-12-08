@@ -13,7 +13,6 @@ r18 T1-4 card:Hand Crossbow
 r18 T1-4 card:Dead or Alive
 r19 T1-4 card:Charm
 r20 T1-3 spare:xargatha
-r21 T1-4 card:Equilibrium
 r24 T1-4 card:Fleeting Image
 r24 T1-4 card:Phantasmal Warrior
 r24 T1-4 defeat:tali

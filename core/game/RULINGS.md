@@ -181,7 +181,9 @@ Each ruling names the code and the test that pins it.
     in radius to target, then that hero chooses a card to discard, if they have one." No such hero:
     the step can't be done (as a first instruction the Primary action is not offered, ruling 4); a
     hero with no card: nothing happens and the text goes on. "If able, …" at the start of a sentence
-    makes the whole sentence optional. EFFECTS.md "Mandatory and optional steps".
+    makes the whole sentence optional. EFFECTS.md "Mandatory and optional steps". Exception: Swift's
+    Shotgun / Super-Shotgun "Before the attack" step — with no such hero the attack still goes through
+    (owner ruling 2026-12-08, rulings/swift.md 3).
 54. **The log never names a hidden card (p.4).** Discarding, retrieving or swapping a facedown card
     (or a card that is hidden before and after a swap, e.g. hand and a facedown slot) says "a facedown
     card" / "two hidden cards"; a facedown token is "A facedown token". `Cards.isPublic`;

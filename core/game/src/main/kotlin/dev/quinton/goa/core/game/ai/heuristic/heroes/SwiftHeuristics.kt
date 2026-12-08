@@ -17,8 +17,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Swift (heroes/swift.md): the rifle shoots straight lines, the shotgun needs an enemy hero next to its
- * target, and gold (Reload!) performs the rightmost resolved card's primary again or defeats an adjacent
+ * Swift (heroes/swift.md): the rifle shoots straight lines, the shotgun also hits an enemy hero next to
+ * its target, and gold (Reload!) performs the rightmost resolved card's primary again or defeats an adjacent
  * minion. The general book reads gold as a plain skill; these notes price the copy.
  */
 object SwiftHeuristics : HeroHeuristics {
@@ -79,7 +79,7 @@ object SwiftHeuristics : HeroHeuristics {
         val id = BatchC.cardId(choice) ?: return 0.0
         return when (id) {
             in golds -> if (ctx.patches) reload(ctx, id == "swift-gold") else 0.0
-            in shotguns -> if (shotgunPair(ctx) == null) -2.5 else 1.0
+            in shotguns -> if (shotgunPair(ctx) == null) 0.0 else 1.0
             in suppress -> if (ctx.patches) suppressed(ctx, id) else 0.0
             else -> 0.0
         }
@@ -139,13 +139,13 @@ object SwiftHeuristics : HeroHeuristics {
         }?.first
     }
 
-    /** H5: a shotgun target with no enemy hero next to it fizzles the action (rulings/swift.md 3). */
+    /** H5: a shotgun target with an enemy hero next to it also costs that hero a card (rulings/swift.md 3). */
     private fun shotgunTarget(ctx: HContext, d: Decision, choice: Choice): Double {
         if (d.sourceCardId !in shotguns || !d.prompt.startsWith("Target")) return 0.0
         val id = BatchC.unitId(choice) ?: return 0.0
         val pos = BatchC.posOf(ctx, id) ?: return 0.0
         val heroBeside = ctx.enemies().any { e -> e.id != id && e.at?.let { ctx.distance(it, pos) == 1 } == true }
-        return if (heroBeside) 3.0 else -12.0
+        return if (heroBeside) 3.0 else 0.0
     }
 
     /** H14: with the rifle in hand, do not end her own move next to an enemy hero (it cannot shoot adjacent). */

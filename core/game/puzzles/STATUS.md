@@ -103,7 +103,6 @@ Reading the table. **Idea:** `battle` is Minion Battle arithmetic, `strip` spend
 | 16 | r25 | Blue Falls Behind | 2 | battle | Push the lane by the end of the round. | cutter, razzle | min, emmitt | 2/8/0 | 4/41/0 | 0/12 | none found | 77 | no |
 | 17 | r19 | Come to Me | 2 | last-card | Gain 6 coins by the end of the round. | xargatha, trinkets | razzle, wasp | 2/5/2 | 3/1/0 | 1/0 | none found | 84 | no |
 | 18 | r20 | The Last Shot | 2 | strip | Defeat Xargatha by the end of the round. | misa, brynn | xargatha, ursafar | 2/8/1 | 5/1/0 | 2/8 | none found | 127 | no |
-| 19 | r21 | Far Enough Behind | 2 | battle | Push the lane by the end of the round. | ignatia, garrus | swift, razzle | 4/19/0 | 7/2/0 | 0/10 | none found | 140 | no |
 | 20 | r36 | Seven Coins | 2 | coins | Gain 7 coins by the end of the round. | dodger, snorri | emmitt, silverarrow | 12/17/0 | 10/4/0 | 0/4 | none found | 168 | yes |
 | 21 | r07 | Float Like a Butterfly | 3 | battle | Push the lane by the end of the round. | takahide, swift | tali, bain | 70/17/3 | 1/22/0 | 0/2 | none found | 71 | no |
 | 22 | r18 | A Price on Brogan | 3 | strip | Defeat Brogan by the end of the round. | ursafar, bain | brogan, razzle | 7/2/0 | 3/1/0 | 0/10 | none found | 72 | no |
@@ -113,4 +112,9 @@ Reading the table. **Idea:** `battle` is Minion Battle arithmetic, `strip` spend
 **What this does not show.** No first-turn option is proven to lose, in any puzzle: that proof is out of budget. Most puzzles have other winning plans, and the text says so: only a decision shown here as a proven loss is called one. Nothing here proves a puzzle's idea is necessary: the gate only shows that the prover can't win without it in its budget, and it rejected every idea it could win without.
 
 **The audit (2026-10-31).** r09, r11, r22 and r23 were cut for false ideas. r02, r03 and r13 have no proven loss in turn 3, even at 60 s an option, and went. r05, r06 and r16 still prove with every claimed idea removed, and r08 had nothing left it could claim. Titles and text of the rest were rewritten to what is proven, and new puzzles were mined and written against the stricter gate.
+
+**r21 out (2026-12-08).** "Far Enough Behind" left the book with 0.21.1: Swift's Super-Shotgun now attacks with no
+enemy hero beside its target (owner ruling, rulings/swift.md 3), Red's turn 4 changes and the written solution
+loses. The position is proven again (certificate and key are current); its text, nudges and gate rows need writing
+on the new line before it comes back. The table above was measured before; its counts still include it.
 <!-- /full-rounds -->
