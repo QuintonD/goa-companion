@@ -6,7 +6,9 @@ description: Full verification gate for the Guards of Atlantis companion app. Us
 # Ship check
 
 Run from the project root and report each result honestly (pass / fail / skipped + why).
-On oldboi use `goa-gradle <tasks>` in place of `.\gradlew.bat` (memory cap, ADR-038).
+On oldboi use `goa-gradle <tasks>` in place of `.\gradlew.bat` (memory cap, ADR-038), and run steps 1–4 with
+`tools/gate.sh` (in the background, one core at night): the same tasks, one build after the other with the daemons
+stopped in between. Not as one build there, nor one after the other on the same daemon: each was killed twice.
 
 1. `.\gradlew.bat assembleDebug`
 2. `.\gradlew.bat testDebugUnitTest :core:model:allTests :core:domain:allTests :core:game:allTests :tools:catalog-import:test`

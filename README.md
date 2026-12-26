@@ -50,6 +50,9 @@ the busiest cgroup when the session's memory pressure stays over 50% for 20 s, s
 usually ends with one of them killed. Fetch goes through the read-only deploy key, push through
 `gh` (HTTPS); `gh release` works for publishing.
 
+Run the full set of checks with `tools/gate.sh`, not as one build: it runs each step in fresh daemons, because a
+daemon keeps what the last step used (2.9 GB after a release build) and the next step's test JVMs then go over the cap.
+
 End-to-end tests (`connectedDebugAndroidTest`) don't fit on oldboi: the headless `goa_api36`
 emulator (`goa-emulator start`, capped at 4.5 GB) boots and passes `AppSmokeTest` through `goa-e2e`
 (adb + orchestrator, no Gradle beside it), but its process grows past the cap in the next class and
