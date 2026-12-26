@@ -57,7 +57,8 @@ refuse_if_build_running() {
             die "the plekje APK build is running on this machine, and oldboi takes one build at a time. Please try again when it has finished."
             ;;
     esac
-    if pgrep -f org.gradle.wrapper.GradleWrapperMain >/dev/null 2>&1; then
+    # The wrapper runs as `java ... -jar .../gradle-wrapper.jar`; its main class is not on the command line.
+    if pgrep -f '^[^ ]*java .*gradle-wrapper\.jar' >/dev/null 2>&1; then
         die "another Gradle build is running on this machine, and oldboi takes one build at a time. Please try again when it has finished."
     fi
 }

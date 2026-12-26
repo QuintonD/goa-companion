@@ -136,7 +136,8 @@ EOF
 
     cat >"$bin/pgrep" <<'EOF'
 #!/usr/bin/env bash
-[[ -e "$T/gradle_running" ]]
+# The pattern against the command line of the build that runs, as the real one does with -f.
+[[ -e "$T/gradle_running" ]] && grep -Eq -- "${*: -1}" "$T/gradle_running"
 EOF
 
     cat >"$bin/goa-gradle" <<'EOF'
@@ -360,7 +361,9 @@ test_deploy() {
     expect "and before draining" test "$(grep -c 'exec goa-game' "$T/events")" = 0
 
     fresh
-    : >"$T/gradle_running"
+    # What ps shows for ./gradlew of the wrapper in this repository.
+    echo "/usr/lib/jvm/java-21/bin/java -Xmx64m -Xms64m -Dorg.gradle.appname=gradlew -jar /home/x/goa/gradle/wrapper/gradle-wrapper.jar lintDebug" \
+        >"$T/gradle_running"
     run_deploy
     expect "refuses while another Gradle build runs" test "$CODE" != 0
 
