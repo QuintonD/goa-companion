@@ -21,7 +21,8 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 3,
+  // GitHub's machine for this public repository has 4 cores; 2 workers left half of it idle for 22 minutes a run.
+  workers: process.env.CI ? 4 : 3,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   globalSetup: "./global-setup.mjs",
