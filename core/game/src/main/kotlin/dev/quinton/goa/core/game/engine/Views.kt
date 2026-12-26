@@ -69,6 +69,12 @@ object Views {
         )
     }
 
+    /** [seat]'s own hero as it sees itself: that hero of [build] for [seat], without building the others. */
+    fun ownHero(data: EngineData, setup: GameSetup, state: GameState, seat: String): HeroView {
+        val g = Game(data, state, emptyList(), RunMode.PROBE)
+        return heroView(g, setup, state, state.heroes.first { it.id == seat }, seat)
+    }
+
     /**
      * What several seats played by one person see together: each of [viewers] as it sees itself, every
      * other hero as the first of [viewers] (in seat order) sees it. No seated viewer = a spectator.
@@ -78,9 +84,7 @@ object Views {
         val first = seats.firstOrNull() ?: return build(data, setup, state, null)
         val base = build(data, setup, state, first)
         if (seats.size == 1) return base
-        val own = seats.drop(1).associateWith { seat ->
-            build(data, setup, state, seat).heroes.first { it.heroId == seat }
-        }
+        val own = seats.drop(1).associateWith { seat -> ownHero(data, setup, state, seat) }
         return base.copy(heroes = base.heroes.map { hero -> own[hero.heroId] ?: hero })
     }
 

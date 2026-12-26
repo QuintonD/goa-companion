@@ -230,14 +230,18 @@ class SimultaneousE2eTest {
             eventually("the next turn", GAME_LIMIT_MILLIS) { players.all { it.seen?.table?.view?.turn == 2 } }
             players.forEach { player ->
                 val tables = player.person.tables(gameId)
-                assertWithMessage("${player.person.name} sees who is done").that(
-                    tables.filter { it.view.turn == 1 && it.decision?.kind == DecisionKind.PLAY_CARD }
-                        .all { "wasp" in it.locked },
-                ).isTrue()
+                // Of round 1 only: the players play on meanwhile, and in round 2 Wasp has cards again.
+                val handless = tables.filter {
+                    it.view.round == 1 && it.view.turn == 1 && it.decision?.kind == DecisionKind.PLAY_CARD
+                }
+                assertWithMessage("${player.person.name}'s tables of that turn").that(handless).isNotEmpty()
+                assertWithMessage("${player.person.name} sees who is done")
+                    .that(handless.all { "wasp" in it.locked }).isTrue()
                 assertThat(tables.all { it.decision == null || it.decision?.options != listOf(Choice.Pass) }).isTrue()
             }
             assertWithMessage("wasp's phone never asked").that(
-                wasp.person.tables(gameId).filter { it.view.turn == 1 }.none { it.decision?.seat == "wasp" },
+                wasp.person.tables(gameId).filter { it.view.round == 1 && it.view.turn == 1 }
+                    .none { it.decision?.seat == "wasp" },
             ).isTrue()
             assertThat(world.log.answers(gameId).filter { it.origin == "clock" }).isEmpty()
             assertThat(players.flatMap { rebuiltLog(it.person.tables(gameId)) }.map { it.text })

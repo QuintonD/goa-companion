@@ -60,12 +60,12 @@ class SimultaneousWindow private constructor(
                 fork.answer(d.id, d.options.first())
                 continue
             }
-            hero = fork.view(seat).heroes.first { it.heroId == seat }
+            hero = fork.ownHero(seat)
             if (used == own.size) return Forecast(d, hero, fork, null)
             val answered = fork.answer(d.id, own[used])
             if (answered !is AnswerResult.Accepted) return Forecast(d, hero, fork, used)
             used++
-            hero = fork.view(seat).heroes.first { it.heroId == seat }
+            hero = fork.ownHero(seat)
         }
     }
 
