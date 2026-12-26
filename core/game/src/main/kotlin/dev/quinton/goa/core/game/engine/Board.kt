@@ -1,5 +1,6 @@
 package dev.quinton.goa.core.game.engine
 
+import dev.quinton.goa.core.domain.board.BoardGeometry
 import dev.quinton.goa.core.domain.board.HexGrid
 import dev.quinton.goa.core.game.Choice
 import dev.quinton.goa.core.game.DecisionContext
@@ -21,7 +22,7 @@ import dev.quinton.goa.core.model.match.Team
  */
 
 /** Hexes in a canonical order (options are listed in it so re-runs ask identical questions). */
-val HEX_ORDER: Comparator<Hex> = compareBy<Hex>({ it.r }, { it.q })
+val HEX_ORDER: Comparator<Hex> = Comparator { a, b -> if (a.r != b.r) a.r.compareTo(b.r) else a.q.compareTo(b.q) }
 
 fun Collection<Hex>.sortedHexes(): List<Hex> = sortedWith(HEX_ORDER)
 
@@ -38,8 +39,17 @@ fun Game.isObstacle(hex: Hex, moverId: String? = null): Boolean {
     if (!geo.isSpace(hex)) return true
     val occ = occupant(hex)
     if (occ != null && occ != moverId) return true
-    val q = SpaceQuery(hex, moverId, actor)
-    return sources().any { (b, s) -> b.countsAsObstacle(this, s, q) } || !canInteract(hex)
+    return countedAsObstacle(SpaceQuery(hex, moverId, actor)) || !canInteract(hex)
+}
+
+/** Some behaviour in force says the space counts as an obstacle. */
+private fun Game.countedAsObstacle(q: SpaceQuery): Boolean {
+    val list = sources()
+    for (i in list.indices) {
+        val (b, s) = list[i]
+        if (b.countsAsObstacle(this, s, q)) return true
+    }
+    return false
 }
 
 /**
@@ -49,7 +59,12 @@ fun Game.isObstacle(hex: Hex, moverId: String? = null): Boolean {
 fun Game.canInteract(hex: Hex, actorId: String? = actor): Boolean {
     val a = actorId ?: return true
     val q = dev.quinton.goa.core.game.effects.InteractQuery(a, hex)
-    return sources().none { (b, s) -> b.forbidsInteraction(this, s, q) }
+    val list = sources()
+    for (i in list.indices) {
+        val (b, s) = list[i]
+        if (b.forbidsInteraction(this, s, q)) return false
+    }
+    return true
 }
 
 /** p.17 "Empty": a space with no obstacles. */
@@ -146,7 +161,7 @@ private fun Game.passable(hex: Hex, mover: String, mode: PassMode): Boolean = wh
             val occ = occupant(hex)
             val blockedByOccupant = occ != null && occ != mover && state.piece(occ)?.passable != true
             !blockedByOccupant &&
-                !sources().any { (b, s) -> b.countsAsObstacle(this, s, SpaceQuery(hex, mover, actor)) } &&
+                !countedAsObstacle(SpaceQuery(hex, mover, actor)) &&
                 canInteract(hex)
         }
     }
@@ -189,30 +204,39 @@ private fun Game.straightReach(spec: MoveSpec, start: Hex, mode: PassMode, out: 
 }
 
 private fun Game.upToReach(spec: MoveSpec, start: Hex, mode: PassMode, out: MutableMap<Hex, List<Hex>>) {
-    val prev = HashMap<Hex, Hex>()
+    // Reached spaces by their number on the board. [dist] is only filled and walked: its order is the ends' order.
+    val prev = arrayOfNulls<Hex>(geo.size)
+    val seen = BooleanArray(geo.size)
     val dist = HashMap<Hex, Int>()
-    dist[start] = 0
-    val queue = ArrayDeque<Hex>()
-    queue += start
-    while (queue.isNotEmpty()) {
-        val h = queue.removeFirst()
-        val d = dist.getValue(h)
+    val queue = ArrayList<Hex>()
+    val steps = ArrayList<Int>()
+    fun reached(h: Hex, d: Int) {
+        dist[h] = d
+        queue += h
+        steps += d
+    }
+    geo.number(start).let { if (it != BoardGeometry.OFF_BOARD) seen[it] = true }
+    reached(start, 0)
+    var next = 0
+    while (next < queue.size) {
+        val h = queue[next]
+        val d = steps[next++]
         if (d == spec.max) continue
-        for (n in HexGrid.neighbors(h)) {
-            if (n !in dist && passable(n, spec.unitId, mode)) {
-                dist[n] = d + 1
-                prev[n] = h
-                queue += n
-            }
+        for (n in geo.neighbors(h)) {
+            val i = geo.number(n)
+            if (i == BoardGeometry.OFF_BOARD || seen[i] || !passable(n, spec.unitId, mode)) continue
+            seen[i] = true
+            prev[i] = h
+            reached(n, d + 1)
         }
     }
     for ((h, d) in dist) {
         if (h == start || d < spec.min || !endOk(spec, h)) continue
-        val path = ArrayList<Hex>()
+        val path = ArrayList<Hex>(d)
         var at = h
         while (at != start) {
             path += at
-            at = prev.getValue(at)
+            at = prev[geo.number(at)]!!
         }
         path.reverse()
         out[h] = path
@@ -226,7 +250,7 @@ private fun Game.exactReach(spec: MoveSpec, start: Hex, mode: PassMode, out: Mut
         val k = path.size
         if (k >= spec.min && endOk(spec, at)) out.getOrPut(at) { ArrayList(path) }
         if (k == spec.max) return
-        for (n in HexGrid.neighbors(at)) {
+        for (n in geo.neighbors(at)) {
             if (n in visited || !passable(n, spec.unitId, mode)) continue
             visited += n
             path += n

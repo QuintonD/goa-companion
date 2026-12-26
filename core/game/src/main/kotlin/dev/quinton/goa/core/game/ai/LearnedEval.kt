@@ -73,27 +73,26 @@ internal class LearnedNet(
         }
     }
 
+    /** [w2] input-major (`[j * h2 + k]`), like [w1]: each output's terms are still added in the order of `j`. */
+    private val w2ByInput: FloatArray = FloatArray(w2.size) { w2[it % h2 * h1 + it / h2] }
+
     /**
      * The output for the inputs `x[off until off + inputs]`, in float arithmetic: every operation is
      * done in Double and rounded to 32 bits ([f32]), which is exactly the JVM's float arithmetic and
      * makes the browser (where Kotlin's `Float` is a double) score every position with the same bits.
      */
     fun forward(x: FloatArray, off: Int): Float {
-        val a1 = DoubleArray(h1) { b1[it].toDouble() }
+        val a1 = b1.copyOf()
         var out = f32(b3.toDouble())
         for (i in 0 until inputs) {
-            val xi = x[off + i].toDouble()
-            if (xi == 0.0) continue
-            out = f32(out + f32(xi * wl[i]))
-            val row = i * h1
-            for (j in 0 until h1) a1[j] = f32(a1[j] + f32(xi * w1[row + j]))
+            val xi = x[off + i]
+            if (xi == 0f) continue
+            out = f32(out + f32(xi.toDouble() * wl[i]))
+            addScaled(a1, xi, w1, i * h1)
         }
-        for (k in 0 until h2) {
-            var s = b2[k].toDouble()
-            val row = k * h1
-            for (j in 0 until h1) s = f32(s + f32(w2[row + j] * max(0.0, a1[j])))
-            out = f32(out + f32(w3[k] * max(0.0, s)))
-        }
+        val a2 = b2.copyOf()
+        for (j in 0 until h1) if (a1[j] > 0f) addScaled(a2, a1[j], w2ByInput, j * h2)
+        for (k in 0 until h2) out = f32(out + f32(w3[k] * max(0.0, a2[k].toDouble())))
         return out.toFloat()
     }
 
