@@ -29,6 +29,29 @@ class SessionTest {
     }
 
     @Test
+    fun `an answer returns exactly the events it added, and a seat's own hero is the one in its view`() {
+        for (offset in 0..1) {
+            val s = TestData.newGame()
+            var log = s.events
+            var partway = 0
+            var n = 0
+            while (n < 600) {
+                val d = s.pending ?: break
+                val r = s.answer(d.id, d.options[(n + offset) % d.options.size]) as AnswerResult.Accepted
+                assertThat(r.events).isEqualTo(s.events.drop(log.size))
+                assertThat(s.events.take(log.size)).isEqualTo(log)
+                if (r.events.isNotEmpty()) partway++
+                log = s.events
+                for (seat in s.setup.seats.map { it.heroId }) {
+                    assertThat(s.ownHero(seat)).isEqualTo(s.view(seat).heroes.first { it.heroId == seat })
+                }
+                n++
+            }
+            assertThat(partway).isGreaterThan(50)
+        }
+    }
+
+    @Test
     fun `save and restore mid-card and mid-defense give the same game`() {
         // Arien's Dangerous Current: a choice before the attack, then Wasp's defense.
         val d = pos(engine = TestData.engine) {

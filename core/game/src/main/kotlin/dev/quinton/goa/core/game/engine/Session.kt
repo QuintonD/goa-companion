@@ -8,6 +8,7 @@ import dev.quinton.goa.core.game.GameEvent
 import dev.quinton.goa.core.game.GameSession
 import dev.quinton.goa.core.game.GameSetup
 import dev.quinton.goa.core.game.GameView
+import dev.quinton.goa.core.game.HeroView
 import dev.quinton.goa.core.game.SavedGame
 import dev.quinton.goa.core.game.TurnReview
 import dev.quinton.goa.core.model.match.Team
@@ -169,6 +170,9 @@ class EngineSession private constructor(
 
     override fun view(seat: String?): GameView = Views.build(data, setup, display, seat)
 
+    /** [seat]'s own hero in [view] for [seat], without the rest of the table (a forecast needs nothing else). */
+    fun ownHero(seat: String): HeroView = Views.ownHero(data, setup, display, seat)
+
     override fun review(viewers: Set<String>): List<TurnReview> =
         Review.turns(data, setup, Chain.toList(marks), events, display, viewers)
 
@@ -186,7 +190,25 @@ class EngineSession private constructor(
         if (extend) trusted = segment.size
         history = Chain.push(history, AnswerRecord(decisionId, p.seat, choice))
         advance()
-        return AnswerResult.Accepted(events.drop(before))
+        return AnswerResult.Accepted(eventsAfter(before))
+    }
+
+    /**
+     * [events] without the first [count], read from the end of the log: [answer] returns what one answer added,
+     * and building the whole log for it made every answer cost as much as the game was long.
+     */
+    private fun eventsAfter(count: Int): List<GameEvent> {
+        val done = committed?.size ?: 0
+        if (count >= done) return partial.drop(count - done)
+        val out = ArrayList<GameEvent>(done - count + partial.size)
+        var at = committed
+        repeat(done - count) {
+            at?.let { out += it.head }
+            at = at?.tail
+        }
+        out.reverse()
+        out += partial
+        return out
     }
 
     override fun save(): SavedGame = SavedGame(
