@@ -1956,3 +1956,26 @@ HEval's lane terms); `nlt=0.5` or `0.25` answers right. The test now checks 5, 7
 | 7 vs 6 | 147 (73.5%) | |
 
 The shipped defaults replay the measured knob variants game for game (same hashes on line-ups 1100–1103).
+
+## Efficiency, second round: board lookups by number (2026-12-26)
+
+Same rule as ADR-086: nothing that is computed changes, only how. A profile of strength 10 against the book (JFR, one
+2v2 game) had 35% of its samples in hash maps and in hashing strings and hexes, 4.6% in the learned net.
+
+- `BoardGeometry` numbers the hexes of its map once; "is this a space", "whose Zone", "how far to the Zone" and the
+  neighbours are array reads. `Game.occupancy` is an array by that number, and so is what the movement search has seen.
+- `LearnedNet.forward` adds whole rows in 32-bit floats on the JVM (`addScaled`), which the compiler turns into vector
+  instructions. Each output still gets its terms in the same order, so its bits are the same; the browser keeps
+  rounding every step.
+
+**Checks.** `SameMovesBench` (test code, no Gradle needed) plays its own games and prints a digest per game: of every
+question, state and event (`engine`), of every answer (`book`), and of every candidate's exact score bits and the
+search's work for strengths 10 and 11 (`search`). Run it before and after a speed-up; every line must be equal.
+On this change all lines were equal: 60 random games, 9 book games, and strengths 10 and 11 over 9 line-ups.
+
+| Processor seconds, one thread | before (bed605fc) | after | |
+|---|---|---|---|
+| `search`, line-ups 1–3 (strengths 10 and 11), mean of 4 alternating pairs | 51.1 | 43.5 | **−15%** |
+| `search`, line-ups 10–15, mean of 2 pairs | 149.1 | 123.3 | **−17%** |
+| `book`, line-ups 0–8 (strengths 1–9), mean of 2 pairs | 14.4 | 12.5 | −13% |
+| `engine`, 60 random games | 9.3 | 9.0 | −3% |

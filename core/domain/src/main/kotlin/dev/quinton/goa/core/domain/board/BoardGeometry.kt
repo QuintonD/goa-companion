@@ -55,30 +55,69 @@ class BoardGeometry private constructor(val map: BoardMap) {
         }
     }
 
-    fun isSpace(hex: Hex): Boolean = hex in spaces
+    /*
+     * Every hex of the board numbered once, the spaces first (in map order), then the terrain and the water ring:
+     * the rules ask "is this a space, whose Zone is it" for every hex of every path, and a number read from a
+     * table costs a fraction of hashing the hex. [numbers] covers the rectangle around the board, row by row.
+     */
+    private val board: List<Hex> = (spaces.keys + terrain + edge).toList()
+    private val minQ: Int = board.minOfOrNull { it.q } ?: 0
+    private val minR: Int = board.minOfOrNull { it.r } ?: 0
+    private val columns: Int = (board.maxOfOrNull { it.q } ?: 0) - minQ + 1
+    private val rows: Int = (board.maxOfOrNull { it.r } ?: 0) - minR + 1
+    private val numbers: IntArray = IntArray(columns * rows) { OFF_BOARD }.also { table ->
+        board.forEachIndexed { i, hex -> table[(hex.r - minR) * columns + hex.q - minQ] = i }
+    }
+    private val zoneByNumber: Array<String> = Array(spaces.size) { spaces.getValue(board[it]).zone }
+    private val neighborsByNumber: List<List<Hex>> = board.map { HexGrid.neighbors(it) }
+
+    /** How many hexes the board has: [number] is below it. */
+    val size: Int get() = board.size
+
+    /** The number of [hex] on this board (0 until [size]; a space's is below every other's), or [OFF_BOARD]. */
+    fun number(hex: Hex): Int {
+        val q = hex.q - minQ
+        val r = hex.r - minR
+        return if (q in 0 until columns && r in 0 until rows) numbers[r * columns + q] else OFF_BOARD
+    }
+
+    /** [HexGrid.neighbors], from a table for the hexes of the board. */
+    fun neighbors(hex: Hex): List<Hex> {
+        val i = number(hex)
+        return if (i == OFF_BOARD) HexGrid.neighbors(hex) else neighborsByNumber[i]
+    }
+
+    fun isSpace(hex: Hex): Boolean = number(hex) in zoneByNumber.indices
 
     fun isTerrain(hex: Hex): Boolean = hex in terrain
 
     /** A space, an enclosed terrain hex or the water ring around the map ([edge]): what the app draws. */
-    fun isOnBoard(hex: Hex): Boolean = hex in spaces || hex in terrain || hex in edge
+    fun isOnBoard(hex: Hex): Boolean = number(hex) != OFF_BOARD
 
-    fun zoneOf(hex: Hex): String? = spaces[hex]?.zone
+    fun zoneOf(hex: Hex): String? {
+        val i = number(hex)
+        return if (i in zoneByNumber.indices) zoneByNumber[i] else null
+    }
 
     /**
      * Hexes from the space [hex] to the nearest space of [zone] (0 inside it), from a table built once per map;
      * null when [hex] is not a space or [zone] has no spaces (the caller works it out).
      */
-    fun distanceToZone(hex: Hex, zone: String): Int? = zoneDistances()[zone]?.get(hex)
+    fun distanceToZone(hex: Hex, zone: String): Int? {
+        val i = number(hex)
+        return if (i in zoneByNumber.indices) zoneDistances()[zone]?.get(i) else null
+    }
 
     /** Built on first use (a race builds equal tables twice; no `by lazy`, which costs a reference per read on JS). */
     @kotlin.concurrent.Volatile
-    private var zoneDistanceTable: Map<String, Map<Hex, Int>>? = null
+    private var zoneDistanceTable: Map<String, IntArray>? = null
 
-    private fun zoneDistances(): Map<String, Map<Hex, Int>> {
+    /** Per Zone, the distance of each space by its [number]. */
+    private fun zoneDistances(): Map<String, IntArray> {
         zoneDistanceTable?.let { return it }
         val table = zoneSpaces.mapValues { (zone, inZone) ->
-            spaces.mapValues { (hex, space) ->
-                if (space.zone == zone) 0 else inZone.minOf { HexGrid.distance(hex, it) }
+            IntArray(zoneByNumber.size) { i ->
+                if (zoneByNumber[i] == zone) 0 else inZone.minOf { HexGrid.distance(board[i], it) }
             }
         }
         zoneDistanceTable = table
@@ -111,6 +150,9 @@ class BoardGeometry private constructor(val map: BoardMap) {
     }
 
     companion object {
+        /** [number] of a hex that is no part of the board. */
+        const val OFF_BOARD: Int = -1
+
         private val cache = HashMap<String, BoardGeometry>()
 
         /** The geometry of [map], built once per loaded map instance. */

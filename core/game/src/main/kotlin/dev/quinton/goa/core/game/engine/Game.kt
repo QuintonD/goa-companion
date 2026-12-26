@@ -284,7 +284,11 @@ class Game internal constructor(
 
     // ---- occupancy ---------------------------------------------------------------------------
 
-    private var occupancyCache: HashMap<Hex, String>? = null
+    /** What stands on each hex, by its number on the board ([BoardGeometry.number]). */
+    private var occupancyCache: Array<String?>? = null
+
+    /** What stands on hexes that are no part of the board (none in a legal position); mostly null. */
+    private var offBoard: HashMap<Hex, String>? = null
     private var sourcesCache: List<Pair<Behavior, Src>>? = null
 
     /** Call after any change of a position, piece, effect, marker or Ultimate (primitives do). */
@@ -295,17 +299,31 @@ class Game internal constructor(
     }
 
     /** What occupies each space: hero ids, minion ids, piece ids (p.18: one obstacle per space). */
-    fun occupancy(): Map<Hex, String> {
+    fun occupancy(): Array<String?> {
         occupancyCache?.let { return it }
-        val map = HashMap<Hex, String>()
-        for (h in state.heroes) h.at?.let { check(map.put(it, h.id) == null) { "Two obstacles in $it" } }
-        for (m in state.minions) m.at?.let { check(map.put(it, m.id) == null) { "Two obstacles in $it" } }
-        for (p in state.pieces) p.at?.let { check(map.put(it, p.id) == null) { "Two obstacles in $it" } }
+        val map = arrayOfNulls<String>(geo.size)
+        offBoard = null
+        fun put(hex: Hex, id: String) {
+            val i = geo.number(hex)
+            val was = if (i == BoardGeometry.OFF_BOARD) {
+                (offBoard ?: HashMap<Hex, String>().also { offBoard = it }).put(hex, id)
+            } else {
+                map[i].also { map[i] = id }
+            }
+            check(was == null) { "Two obstacles in $hex" }
+        }
+        for (h in state.heroes) h.at?.let { put(it, h.id) }
+        for (m in state.minions) m.at?.let { put(it, m.id) }
+        for (p in state.pieces) p.at?.let { put(it, p.id) }
         occupancyCache = map
         return map
     }
 
-    fun occupant(hex: Hex): String? = occupancy()[hex]
+    fun occupant(hex: Hex): String? {
+        val map = occupancy()
+        val i = geo.number(hex)
+        return if (i == BoardGeometry.OFF_BOARD) offBoard?.get(hex) else map[i]
+    }
 
     // ---- behaviours in force -----------------------------------------------------------------
 
